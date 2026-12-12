@@ -130,6 +130,8 @@ function poseTail(held,dt){
   const reach=1.095+.102*clamp(oy/scale/200-1)*narrow;
   const arc=.58+.49*sin(swing.angle)**2;
   const {distance,rise}=camera;
+  // Widen the Canvas fallback and its inverse touch mapping together.
+  const flatWidth=plume ? 1 : 1.29-.12*narrow;
   let x=0,y=0,z=0;
   const last=Math.ceil((tailBase+tailMargin)/stepSize);
   const blend=1-exp(-dt*14);
@@ -177,7 +179,7 @@ function poseTail(held,dt){
     // Project the tangent as well, so that the fur wraps across the bend.
     const dx=a.tx+x*a.tz/(distance-z);
     const dy=a.ty+(y+rise)*a.tz/(distance-z);
-    const radius=a.width*size/hypot(dx,dy);
+    const radius=flatWidth*a.width*size/hypot(dx,dy);
     a.xx=-dy*radius*projection;
     a.xy=dx*radius;
     a.angle=Math.atan2(dx,-dy);
@@ -225,11 +227,11 @@ function drawTail(c){
   if(!plume)drawFlatTail(c);
   const middle=tailPoint(axis,235),end=tailPoint(axis,94);
   const ground=hip.y-camera.rise+(565-hip.y+camera.rise)*middle.size;
-  const low=clamp(1-(ground-middle.y)/455);
+  const low=clamp(1-(ground-middle.y)/580);
   const softness=1.4-.54*low;
   c.save();
   c.globalCompositeOperation='destination-over';
-  spot(c,middle.x*.78+end.x*.22,ground,218*middle.size*softness,42*softness,
+  spot(c,middle.x*.78+end.x*.22,ground,280*middle.size*softness,47*softness,
     night?`rgba(12,23,59,${low*.52})`:`rgba(52,52,69,${low*.32})`);
   c.restore();
 }
