@@ -229,7 +229,7 @@ function face(c,t,m){
 // A tiny tenant peeks out of the coat.
 function tenant(c,t,m){
   const perch=tailPoint(656,156-57*m.guest);
-  c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);c.scale(m.guest,m.guest);
+  c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);c.scale(m.guest*perch.size,m.guest*perch.size);
   spot(c,0,5,76,44,'#050412dd');
   line(c,'M-37 1 Q-45 -18 -40 -54 Q-30 -46 -16 -39 Q3 -45 20 -37 Q36 -42 37 -49 Q45 -29 38 -14 Q51 0 39 11 Q0 29 -37 1','#10101c');
   for(let s of [-1,1]){

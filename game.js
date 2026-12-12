@@ -201,8 +201,9 @@ function drag(e){
   // A sweep can carry the held section behind the head. Keep the grip on
   // that arc, but let a stroke towards the body transfer to the face or paws.
   const obscured=zone&&!onTail(zone);
-  if(p.grip&&mode==='pet'&&!onTail(zone)&&abs(radiusAt(x,y)-p.grip.radius)<100){
-    if(!zone||abs(bearing(x,y)-p.grip.bearing)>.2)zone=p.zone;
+  if(p.grip&&mode==='pet'&&!onTail(zone)){
+    const radial=abs(radiusAt(x,y)-p.grip.radius);
+    if(radial<34||(radial<100&&(!zone||abs(bearing(x,y)-p.grip.bearing)>.2)))zone=p.zone;
   }
   if(onTail(zone)){
     if(!p.grip)p.grip=gripTail(x,y,local);

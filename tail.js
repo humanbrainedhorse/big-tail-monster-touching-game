@@ -4,15 +4,19 @@
 const hip={x:362,y:466};
 const axis=656,tailBase=552,tailLength=548;
 const onTail=zone=>zone==='tail'||zone==='tip';
-const swing={phase:1.42,angle:1,velocity:0,follow:1,holding:false,side:1};
-const bearing=(x,y)=>Math.atan2(x-hip.x,hip.y-y);
+const swing={phase:1.42,angle:1,velocity:0,follow:1,depth:.08,holding:false,side:1};
+// Camera above the hip, looking along -Z. Positive Z points towards the player.
+const camera={distance:1250,rise:174};
+const tailAspect=()=>1-.31*narrowView();
+const bearing=(x,y)=>Math.atan2((x-hip.x)/tailAspect(),hip.y-y);
 const radiusAt=(x,y)=>hypot(x-hip.x,y-hip.y);
 const sections=[];
 const stepSize=6,baseIndex=11; // includes the texture margin below the hip
 const narrowView=()=>clamp((1170-W/scale)/342);
 
 function gripTail(x,y,local){
-  return {angle:swing.angle,bearing:bearing(x,y),radius:radiusAt(x,y),row:local.v,flex:swing.follow-swing.angle};
+  return {angle:swing.angle,bearing:bearing(x,y),radius:radiusAt(x,y),row:local.v,anchor:local,
+    flex:swing.follow-swing.angle,depth:swing.depth};
 }
 
 function moveTail(dt,excitement){
@@ -27,10 +31,12 @@ function moveTail(dt,excitement){
   if(held.length){
     // A tangential pull turns the entire tail. A radial stroke can still comb it.
     const p=held[0],g=p.grip;
-    const turn=bearing(p.x,p.y)-g.bearing;
+    // Steer from the projected point that was grabbed, even as the tip curls.
+    const anchor=tailPoint(g.anchor.u,g.anchor.v);
+    const turn=bearing(p.x,p.y)-(mode==='comb' ? g.bearing : bearing(anchor.x,anchor.y));
     const delta=Math.atan2(sin(turn),cos(turn));
     const limit=1.39-.2*narrow;
-    goal=clamp(g.angle+delta*(mode==='comb' ? .15 : 1.21),-limit,limit);
+    goal=clamp(mode==='comb' ? g.angle+.15*delta : swing.angle+delta,-limit,limit);
     if(!swing.holding)swing.velocity*=.12;
     swing.holding=true;
   }else{
@@ -54,20 +60,27 @@ function moveTail(dt,excitement){
     const flex=held.length?held[0].grip.flex:0;
     swing.follow+=(swing.angle+flex-swing.follow)*(1-exp(-h*6));
   }
+  // Sweep out towards the viewer, then curl away on the return. At the same
+  // front-view angle the outward and return strokes occupy different depths.
+  const travel=clamp(swing.velocity/(1.36+4.75*happy),-1,1);
+  const spread=clamp(abs(swing.angle)/1.06);
+  const pitch=held.length ? held[0].grip.depth+.105*held[0].force :
+    -.49+.665*spread*spread+travel*(.62*sin(swing.angle)-.045)-.32*m.sleep;
+  swing.depth+=(pitch-swing.depth)*(1-exp(-dt*11));
   poseTail(held,dt);
 }
 
-// Integrate tangent directions from the hip. The root rotates through the full
-// arc; only a smaller bend and the delayed turn of the tip are added to it.
+// Integrate unit tangents in 3D before projecting. Foreshortening follows
+// from the turn in space, not a change in the length of the relaxed tail.
 function poseTail(held,dt){
   const narrow=narrowView();
-  const lag=.56*Math.tanh((swing.follow-swing.angle)*1.65);
-  const curl=1.31*sin(swing.angle);
-  const projection=1-(.245+.072*ease(.83,1.19,abs(swing.angle)))*narrow;
-  // Upright, part of the tail points away from the viewer. On either side
-  // its full length is visible; leave extra headroom on a portrait screen.
-  const reach=1+.082*sin(swing.angle)**2+.11*clamp(oy/scale/200-1)*narrow;
-  let x=hip.x,y=hip.y;
+  const lag=.49*Math.tanh((swing.follow-swing.angle)*1.65);
+  const curl=1.24*sin(swing.angle);
+  const projection=tailAspect();
+  const reach=1.095+.102*clamp(oy/scale/200-1)*narrow;
+  const arc=.35+.86*clamp(abs(swing.angle)/1.06);
+  const {distance,rise}=camera;
+  let x=0,y=0,z=0;
   const last=Math.ceil((tailBase-pelt.tail.y0)/stepSize);
   const blend=1-exp(-dt*14);
   for(let i=-baseIndex;i<=last;i++){
@@ -83,21 +96,33 @@ function poseTail(held,dt){
     const stretch=1+.15*clamp(pull,-1,1)*(mode==='comb' ? .25 : 1)-.045*min(1,pinch);
     a.width+=(width-a.width)*blend;
     a.stretch+=(stretch-a.stretch)*blend;
-    const angle=swing.angle+lag*s-curl*s*s;
-    a.cos=cos(angle);a.sin=sin(angle);a.angle=angle;
+    const yaw=swing.angle+lag*s-curl*s*s;
+    const pitch=swing.depth*(.63+.74*s)+arc*(s-.5);
+    a.tx=sin(yaw)*cos(pitch);
+    a.ty=-cos(yaw)*cos(pitch);
+    a.tz=sin(pitch);
     if(i<0){
-      a.x=hip.x+i*stepSize*a.sin*projection;
-      a.y=hip.y-i*stepSize*a.cos;
+      x=i*stepSize*a.tx;y=i*stepSize*a.ty;z=i*stepSize*a.tz;
+    }else if(i===0){
+      x=y=z=0;
     }else{
-      if(i>0){
-        const prev=sections[i+baseIndex-1];
-        x+=stepSize*.5*(prev.sin+a.sin)*a.stretch*projection*reach;
-        y-=stepSize*.5*(prev.cos+a.cos)*a.stretch*reach;
-      }
-      a.x=x;a.y=y;
+      const prev=sections[i+baseIndex-1];
+      const step=stepSize*.5*a.stretch*reach;
+      x+=step*(prev.tx+a.tx);
+      y+=step*(prev.ty+a.ty);
+      z+=step*(prev.tz+a.tz);
     }
-    a.xx=a.width*a.cos*projection;
-    a.xy=a.width*a.sin;
+    const size=distance/(distance-z);
+    a.z=z;a.size=size;
+    a.x=hip.x+projection*size*x;
+    a.y=hip.y-rise+size*(y+rise);
+    // Project the tangent as well, so that the fur wraps across the bend.
+    const dx=a.tx+x*a.tz/(distance-z);
+    const dy=a.ty+(y+rise)*a.tz/(distance-z);
+    const radius=a.width*size/hypot(dx,dy);
+    a.xx=-dy*radius*projection;
+    a.xy=dx*radius;
+    a.angle=Math.atan2(dx,-dy);
   }
 }
 
@@ -106,7 +131,7 @@ function tailPoint(u,v){
   const a=sections[Math.floor(i)],b=sections[Math.ceil(i)],t=i-Math.floor(i);
   const x=a.x+(b.x-a.x)*t+(u-axis)*(a.xx+(b.xx-a.xx)*t);
   const y=a.y+(b.y-a.y)*t+(u-axis)*(a.xy+(b.xy-a.xy)*t);
-  return {x,y,angle:a.angle+(b.angle-a.angle)*t};
+  return {x,y,z:a.z+(b.z-a.z)*t,size:a.size+(b.size-a.size)*t,angle:a.angle+(b.angle-a.angle)*t};
 }
 
 // Signed distance to each successive cross-section changes sign at the
@@ -125,18 +150,39 @@ function tailLocal(x,y){
   return {u:axis+(dx*xx+dy*xy)/(xx*xx+xy*xy),v:tailBase-(lo+t-baseIndex)*stepSize};
 }
 function drawTail(c){
-  const weight=tailPoint(axis,254);
-  const low=clamp((weight.y-145)/340);
-  spot(c,weight.x,565,238,37,night?`rgba(12,23,59,${low*.46})`:`rgba(52,52,69,${low*.24})`);
   const {img,x0,y0,w,h}=pelt.tail;
   for(let i=1;i<sections.length;i++){
     const a=sections[i],b=sections[i-1];
     const row=tailBase-(i-baseIndex)*stepSize-y0;
-    const overlap=.65+abs(b.angle-a.angle)*115;
+    const overlap=.65+hypot(b.xx-a.xx,b.xy-a.xy)*122;
     c.save();
     c.transform((a.xx+b.xx)*.5,(a.xy+b.xy)*.5,(b.x-a.x)/stepSize,(b.y-a.y)/stepSize,a.x,a.y);
     c.drawImage(img,0,(row-overlap)*img.height/h,img.width,(stepSize+2*overlap)*img.height/h,
       x0-axis,-overlap,w,stepSize+2*overlap);
     c.restore();
   }
+  shadeTail(c);
+}
+
+// This layer is drawn first. Confine light to its fur, then cast the shadow
+// underneath it. The floor recedes towards the camera's horizon.
+function shadeTail(c){
+  const middle=tailPoint(axis,235),end=tailPoint(axis,94);
+  const far=clamp(-middle.z/195);
+  c.save();
+  c.globalCompositeOperation='source-atop';
+  const shade=night?'17,16,43':'12,10,27';
+  spot(c,hip.x,hip.y-118,357,346,`rgba(${shade},.87)`);
+  spot(c,middle.x,middle.y,360,390,`rgba(${shade},${.13+.58*far})`);
+  const lit=tailPoint(axis-68-53*sin(middle.angle),192);
+  c.save();c.translate(lit.x,lit.y);c.rotate(lit.angle);
+  spot(c,0,0,155*lit.size,248*lit.size,`rgba(188,189,229,${(.19-.13*far)*(night ? .55 : 1)})`);
+  c.restore();
+  c.globalCompositeOperation='destination-over';
+  const ground=hip.y-camera.rise+(565-hip.y+camera.rise)*middle.size;
+  const low=clamp(1-(ground-middle.y)/455);
+  const softness=1.4-.54*low;
+  spot(c,middle.x*.78+end.x*.22,ground,218*middle.size*softness,42*softness,
+    night?`rgba(12,23,59,${low*.52})`:`rgba(52,52,69,${low*.32})`);
+  c.restore();
 }
