@@ -4,10 +4,13 @@
 const hip={x:362,y:466};
 const axis=656,tailBase=552,tailLength=548;
 const onTail=zone=>zone==='tail'||zone==='tip';
-const swing={phase:1.42,angle:1,velocity:0,follow:1,depth:.08,holding:false,side:1};
+// The root supplies the muscle stroke. The other joints retain momentum.
+const swing={recovery:1,flick:0,angle:1,velocity:0,depth:.08,lift:0,holding:false,side:1,
+  from:1,to:-.94,progress:0,stroke:0,duration:1.88,rest:.12};
+const joints=[swing,...Array.from({length:5},()=>({angle:1,velocity:0,depth:.08,lift:0}))];
 // Camera above the hip, looking along -Z. Positive Z points towards the player.
 const camera={distance:1250,rise:174};
-const tailAspect=()=>1-.31*narrowView();
+const tailAspect=()=>1-.35*narrowView();
 const bearing=(x,y)=>Math.atan2((x-hip.x)/tailAspect(),hip.y-y);
 const radiusAt=(x,y)=>hypot(x-hip.x,y-hip.y);
 const sections=[];
@@ -16,13 +19,71 @@ const narrowView=()=>clamp((1170-W/scale)/342);
 
 function gripTail(x,y,local){
   return {angle:swing.angle,bearing:bearing(x,y),radius:radiusAt(x,y),row:local.v,anchor:local,
-    flex:swing.follow-swing.angle,depth:swing.depth};
+    depth:swing.depth,bend:joints.map(j=>j.angle-swing.angle),dip:joints.map(j=>j.depth-swing.depth)};
+}
+
+// Alternate broad sweeps with shorter strokes and rests. A touch can wake
+// the tail from a rest without resetting the position of the moving joints.
+function driveTail(dt,happy,narrow){
+  const settle=max(m.sleep,m.missing*.81);
+  const amplitude=1.09-.18*narrow+(.24-.073*narrow)*happy;
+  if(swing.holding){
+    swing.holding=false;
+    swing.from=swing.angle/amplitude;
+    // Carry a moving release through. Ease back from a stationary hold.
+    const dir=abs(swing.velocity)>.65 ? Math.sign(swing.velocity) : (swing.angle>0?-1:1);
+    swing.to=dir;
+    swing.progress=0;
+    swing.duration=.92+.54*abs(swing.to-swing.from);
+    swing.rest=.12;
+  }
+  if(abs(swing.angle)>.24&&settle<.12)swing.side=Math.sign(swing.angle);
+  if(swing.rest>0)swing.rest-=dt*(1+5*happy);
+  else{
+    swing.progress+=dt*(1+2.22*happy)*(1-settle)/swing.duration;
+    if(swing.progress>=1){
+      const n=++swing.stroke;
+      swing.progress=0;
+      swing.from=swing.to;
+      swing.to=-Math.sign(swing.from)*(.94+.10*sin(2.4*n));
+      swing.duration=1.92+.36*cos(1.79*n);
+      swing.rest=(.03+.75*max(0,sin(n*2.4))**2)*(1-happy);
+    }
+  }
+  const t=swing.progress;
+  // A slightly faster push, then coast. On longer rests the tip curls
+  // back for a beat before the next stroke.
+  const u=.5-.5*cos(PI*(t+.34*t*(1-t)));
+  const pause=max(0,sin((swing.stroke+1)*2.4));
+  swing.flick=smallMotion ? 0 : -.13*swing.to*pause**2*(1-settle)*(1-happy)*
+    sin(PI*max(0,(t-.70)/.30))**2;
+  const aim=smallMotion ? .89+.048*sin(time*1.22) : amplitude*(swing.from+(swing.to-swing.from)*u);
+  return aim*(1-settle)+swing.side*settle*(1.13+.18*m.sleep-.2*narrow);
+}
+
+// Two damped rotations per joint, stepped at most 1/120 s at a time.
+// The broad base resists bending. Softer outer joints trail through a turn.
+function flexTail(h,happy,held){
+  const grip=held[0]?.grip;
+  // Release the bend over a fraction of a second, keeping existing velocity.
+  swing.recovery=grip ? 0 : min(1,swing.recovery+7*h);
+  const stiffness=grip ? 1 : swing.recovery;
+  for(let i=1;i<joints.length;i++){
+    const a=joints[i-1],b=joints[i],s=i/(joints.length-1);
+    const frequency=(23-12*s)*(1+.68*happy);
+    const drag=1.31-.37*s;
+    const yaw=grip ? swing.angle+grip.bend[i] : a.angle+s**2*swing.flick;
+    const pitch=grip ? swing.depth+grip.dip[i] : a.depth;
+    b.velocity+=h*frequency*((yaw-b.angle)*frequency*stiffness-drag*b.velocity);
+    b.lift+=h*frequency*((pitch-b.depth)*frequency*stiffness-drag*b.lift);
+    b.angle+=h*b.velocity;
+    b.depth+=h*b.lift;
+  }
 }
 
 function moveTail(dt,excitement){
   const happy=clamp(spring('tailJoy',excitement,dt,48,12));
   const narrow=narrowView();
-  const amplitude=1.075+.3*happy-.18*narrow;
   const held=[];
   for(const p of pointers.values()){
     if(p.grip&&onTail(p.zone))held.push(p);
@@ -37,36 +98,26 @@ function moveTail(dt,excitement){
     const delta=Math.atan2(sin(turn),cos(turn));
     const limit=1.39-.2*narrow;
     goal=clamp(mode==='comb' ? g.angle+.15*delta : swing.angle+delta,-limit,limit);
-    if(!swing.holding)swing.velocity*=.12;
+    if(!swing.holding){
+      for(const joint of joints){joint.velocity*=.2;joint.lift*=.2}
+    }
     swing.holding=true;
   }else{
-    if(swing.holding){
-      // Rejoin the sweep at the release angle, keeping its direction of travel.
-      const phase=Math.asin(clamp(swing.angle/amplitude,-1,1));
-      swing.phase=swing.velocity<0?PI-phase:phase;
-      swing.holding=false;
-    }
-    if(m.sleep<.12&&m.missing<.12&&abs(swing.angle)>.24)swing.side=Math.sign(swing.angle);
-    const settle=max(m.sleep,m.missing*.81);
-    swing.phase+=dt*(1.28+happy*3.17)*(1-.92*settle);
-    const drive=smallMotion ? .89+.08*sin(swing.phase) : amplitude*sin(swing.phase);
-    goal=drive*(1-settle)+swing.side*settle*(1.13+.18*m.sleep-.2*narrow);
+    goal=driveTail(dt,happy,narrow);
   }
+  // Lift starts at the hip, with a separate spring for forward motion.
+  const pitch=held.length ? held[0].grip.depth+.075*held[0].force :
+    -.49+(.84-.11*narrow)*sin(goal/(1-.135*narrow))**2+
+    (smallMotion ? .012 : .067)*(1-m.sleep)*sin(time*1.89)-.33*m.sleep;
   const steps=max(1,Math.ceil(dt*120)),h=dt/steps;
   for(let j=0;j<steps;j++){
-    const k=held.length?385:222;
-    swing.velocity+=((goal-swing.angle)*k-(held.length?33:21)*swing.velocity)*h;
+    const k=held.length?385:105+95*happy;
+    swing.velocity+=((goal-swing.angle)*k-(held.length?33:16+6*happy)*swing.velocity)*h;
     swing.angle+=swing.velocity*h;
-    const flex=held.length?held[0].grip.flex:0;
-    swing.follow+=(swing.angle+flex-swing.follow)*(1-exp(-h*6));
+    swing.lift+=((pitch-swing.depth)*126-swing.lift*18)*h;
+    swing.depth+=h*swing.lift;
+    flexTail(h,happy,held);
   }
-  // Sweep out towards the viewer, then curl away on the return. At the same
-  // front-view angle the outward and return strokes occupy different depths.
-  const travel=clamp(swing.velocity/(1.36+4.75*happy),-1,1);
-  const spread=clamp(abs(swing.angle)/1.06);
-  const pitch=held.length ? held[0].grip.depth+.105*held[0].force :
-    -.49+.665*spread*spread+travel*(.62*sin(swing.angle)-.045)-.32*m.sleep;
-  swing.depth+=(pitch-swing.depth)*(1-exp(-dt*11));
   poseTail(held,dt);
 }
 
@@ -74,11 +125,10 @@ function moveTail(dt,excitement){
 // from the turn in space, not a change in the length of the relaxed tail.
 function poseTail(held,dt){
   const narrow=narrowView();
-  const lag=.49*Math.tanh((swing.follow-swing.angle)*1.65);
-  const curl=1.24*sin(swing.angle);
+  const curl=1.25*sin(swing.angle);
   const projection=tailAspect();
   const reach=1.095+.102*clamp(oy/scale/200-1)*narrow;
-  const arc=.35+.86*clamp(abs(swing.angle)/1.06);
+  const arc=.58+.49*sin(swing.angle)**2;
   const {distance,rise}=camera;
   let x=0,y=0,z=0;
   const last=Math.ceil((tailBase-pelt.tail.y0)/stepSize);
@@ -96,8 +146,15 @@ function poseTail(held,dt){
     const stretch=1+.15*clamp(pull,-1,1)*(mode==='comb' ? .25 : 1)-.045*min(1,pinch);
     a.width+=(width-a.width)*blend;
     a.stretch+=(stretch-a.stretch)*blend;
-    const yaw=swing.angle+lag*s-curl*s*s;
-    const pitch=swing.depth*(.63+.74*s)+arc*(s-.5);
+    // Interpolate the delayed joint angles along the fur. Bound curvature
+    // so a fast reversal cannot fold the thick coat back through itself.
+    const f=s*(joints.length-1),j=min(Math.floor(f),joints.length-2);
+    const p=joints[j],q=joints[j+1],t=f-j;
+    const angle=p.angle+(q.angle-p.angle)*t,trail=angle-swing.angle;
+    // Gravity lets the extended end sag slightly as the base lifts.
+    const sag=.105*sin(angle);
+    const yaw=swing.angle+.69*Math.tanh(trail/.69)-(curl-sag)*s*s;
+    const pitch=p.depth+(q.depth-p.depth)*t+arc*(s-.5);
     a.tx=sin(yaw)*cos(pitch);
     a.ty=-cos(yaw)*cos(pitch);
     a.tz=sin(pitch);
