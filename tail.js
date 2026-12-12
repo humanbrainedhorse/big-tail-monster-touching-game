@@ -131,7 +131,7 @@ function poseTail(held,dt){
   const arc=.58+.49*sin(swing.angle)**2;
   const {distance,rise}=camera;
   let x=0,y=0,z=0;
-  const last=Math.ceil((tailBase-pelt.tail.y0)/stepSize);
+  const last=Math.ceil((tailBase+tailMargin)/stepSize);
   const blend=1-exp(-dt*14);
   for(let i=-baseIndex;i<=last;i++){
     const v=tailBase-i*stepSize,s=clamp((tailBase-v)/tailLength);
@@ -170,6 +170,7 @@ function poseTail(held,dt){
       z+=step*(prev.tz+a.tz);
     }
     const size=distance/(distance-z);
+    a.wx=x;a.wy=y;
     a.z=z;a.size=size;
     a.x=hip.x+projection*size*x;
     a.y=hip.y-rise+size*(y+rise);
@@ -206,7 +207,33 @@ function tailLocal(x,y){
   const xx=a.xx+t*(b.xx-a.xx),xy=a.xy+t*(b.xy-a.xy);
   return {u:axis+(dx*xx+dy*xy)/(xx*xx+xy*xy),v:tailBase-(lo+t-baseIndex)*stepSize};
 }
+
+// Keep the original 2D coat for browsers with WebGL disabled or lost.
+const tailMargin=66;
+let plume=null;
+function prepareTail(){
+  try{plume=makePlume()}
+  catch(error){console.warn('Using Canvas tail:',error)}
+  if(!plume)flatTailCoat();
+}
+function flatTailCoat(){
+  plume=null;
+  makeCoat('tail',352,-tailMargin,608,684,48,.32);
+}
 function drawTail(c){
+  if(plume&&!plume(c))flatTailCoat();
+  if(!plume)drawFlatTail(c);
+  const middle=tailPoint(axis,235),end=tailPoint(axis,94);
+  const ground=hip.y-camera.rise+(565-hip.y+camera.rise)*middle.size;
+  const low=clamp(1-(ground-middle.y)/455);
+  const softness=1.4-.54*low;
+  c.save();
+  c.globalCompositeOperation='destination-over';
+  spot(c,middle.x*.78+end.x*.22,ground,218*middle.size*softness,42*softness,
+    night?`rgba(12,23,59,${low*.52})`:`rgba(52,52,69,${low*.32})`);
+  c.restore();
+}
+function drawFlatTail(c){
   const {img,x0,y0,w,h}=pelt.tail;
   for(let i=1;i<sections.length;i++){
     const a=sections[i],b=sections[i-1];
@@ -218,13 +245,7 @@ function drawTail(c){
       x0-axis,-overlap,w,stepSize+2*overlap);
     c.restore();
   }
-  shadeTail(c);
-}
-
-// This layer is drawn first. Confine light to its fur, then cast the shadow
-// underneath it. The floor recedes towards the camera's horizon.
-function shadeTail(c){
-  const middle=tailPoint(axis,235),end=tailPoint(axis,94);
+  const middle=tailPoint(axis,235);
   const far=clamp(-middle.z/195);
   c.save();
   c.globalCompositeOperation='source-atop';
@@ -235,11 +256,5 @@ function shadeTail(c){
   c.save();c.translate(lit.x,lit.y);c.rotate(lit.angle);
   spot(c,0,0,155*lit.size,248*lit.size,`rgba(188,189,229,${(.19-.13*far)*(night ? .55 : 1)})`);
   c.restore();
-  c.globalCompositeOperation='destination-over';
-  const ground=hip.y-camera.rise+(565-hip.y+camera.rise)*middle.size;
-  const low=clamp(1-(ground-middle.y)/455);
-  const softness=1.4-.54*low;
-  spot(c,middle.x*.78+end.x*.22,ground,218*middle.size*softness,42*softness,
-    night?`rgba(12,23,59,${low*.52})`:`rgba(52,52,69,${low*.32})`);
   c.restore();
 }

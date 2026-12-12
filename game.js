@@ -71,6 +71,7 @@ function part(x,y,local=tailLocal(x,y)){
   if(y>339&&hypot(abs(x-363)-148,y-411)<58)return 'paw';
   if(inside('body',x-363,y-435))return 'belly';
   const {u,v}=local;
+  if(plume)return touchesPlume(x,y) ? (v<152?'tip':'tail') : '';
   hit.lineWidth=24;
   if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return v<152?'tip':'tail';
   return '';

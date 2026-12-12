@@ -156,7 +156,7 @@ function makeCoat(name,x0,y0,w,h,len,density){
 }
 function coats(){
   makeCoat('body',-199,-196,400,370,19,.43);
-  makeCoat('tail',352,-66,608,684,48,.32);
+  prepareTail();
   makeCoat('ear',-80,-147,173,200,16,.48);
   makeCoat('head',-224,-178,448,354,23,.47);
   makeCoat('arm',-66,-87,132,167,13,.46);
