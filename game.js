@@ -89,21 +89,26 @@ function part(x,y,local=tailLocal(x,y)){
   if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return v<152?'tip':'tail';
   return '';
 }
-let sound=recall('sound',true),audio,master,hum,air;
+let sound=recall('sound',true),audio,master,hum,air,noise,brush;
+let lastPat=-1;
 function enableSound(){
   if(!sound)return;
   try{
     if(!audio){
       audio=new AudioContext();master=audio.createGain();master.gain.value=.6;master.connect(audio.destination);
-      hum=audio.createGain();hum.gain.value=0;hum.connect(master);
-      for(let f of [51,56,102]){
-        let osc=audio.createOscillator();osc.frequency.value=f;osc.connect(hum);osc.start();
-      }
-      const noise=audio.createBuffer(1,audio.sampleRate*2,audio.sampleRate),a=noise.getChannelData(0);
+      noise=audio.createBuffer(1,audio.sampleRate*3,audio.sampleRate);
+      const a=noise.getChannelData(0);
       for(let i=0;i<a.length;i++)a[i]=Math.random()*2-1;
-      const src=audio.createBufferSource(),filter=audio.createBiquadFilter();
-      src.buffer=noise;src.loop=true;filter.type='lowpass';filter.frequency.value=870;
-      air=audio.createGain();air.gain.value=0;src.connect(filter).connect(air).connect(master);src.start();
+      const src=audio.createBufferSource();
+      src.buffer=noise;src.loop=true;src.start();
+      // 同一段底噪分成低沉的呼吸和随手势变化的毛发摩擦声。
+      const breath=audio.createBiquadFilter();
+      breath.frequency.value=185;breath.Q.value=5;
+      hum=audio.createGain();hum.gain.value=0;
+      src.connect(breath).connect(hum).connect(master);
+      brush=audio.createBiquadFilter();brush.frequency.value=870;
+      air=audio.createGain();air.gain.value=0;
+      src.connect(brush).connect(air).connect(master);
     }
     if(audio.state==='suspended')audio.resume().catch(()=>{});
   }catch{sound=false;$('sound').setAttribute('aria-pressed','false')}
@@ -116,6 +121,34 @@ function tone(f,end,vol=.14,duration=.24,delay=0){
   amp.gain.exponentialRampToValueAtTime(.0001,t+duration);
   osc.connect(amp).connect(master);osc.start(t);osc.stop(t+duration);
 }
+function patSound(zone,x){
+  if(!sound||!noise)return;
+  const t=audio.currentTime;
+  if(t-lastPat<.04&&zone!=='belly')return;
+  lastPat=t;
+  const nose=zone==='nose',belly=zone==='belly';
+  const duration=nose?.09:zone==='paw'||belly?.14:.23;
+  const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),amp=audio.createGain();
+  src.buffer=noise;
+  filter.frequency.value=(nose?420:zone==='ear'?1350:zone==='paw'||belly?480:820)*(.9+Math.random()*.2);
+  filter.Q.value=nose?8:0;
+  amp.gain.setValueAtTime(0,t);
+  amp.gain.linearRampToValueAtTime(nose?.32:.39,t+.014);
+  amp.gain.exponentialRampToValueAtTime(.0001,t+duration);
+  src.connect(filter).connect(amp).connect(master);
+  src.start(t,Math.random()*2,duration);
+  if(!belly)return;
+  // 腹部琴保留五个音区，模拟软鼓面受拍后迅速衰减的共振。
+  const f=[220,262,330,392,440][clamp(Math.floor((x-223)/56),0,4)];
+  for(const ratio of [1,1.59]){
+    const wave=audio.createOscillator(),gain=audio.createGain();
+    wave.frequency.value=f*ratio;
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(ratio===1?.085:.032,t+.007);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.31/ratio);
+    wave.connect(gain).connect(master);wave.start(t);wave.stop(t+.31);
+  }
+}
 function puff(x,y,n=1,kind='heart'){
   for(let i=0;i<n;i++)sparks.push({x:x+(Math.random()-.5)*56,y,vx:(Math.random()-.5)*108,r:9+Math.random()*11,age:-.09*i,kind:i%3===1?'shine':kind});
 }
@@ -125,7 +158,7 @@ function toggleSleep(value,secret=false){
   $('sleep').setAttribute('aria-label',night?'叫醒':'哄睡');
   landscape();
   say(night?(secret?'我才没……困……':'呼……呼……'):'唔，天亮啦？',3);
-  tone(night?329:392,night?262:523,.12,.8);tone(night?220:659,night?196:659,.09,.9,.35);
+  patSound('head');
 }
 function choose(tool){
   mode=tool;
@@ -187,19 +220,19 @@ function begin(e){
   pointers.set(e.pointerId,p);
   if(night&&zone==='nose'){toggleSleep(false);return}
   if(night)return;
+  patSound(zone,x);
   if(zone==='belly'){
-    const f=[220,262,330,392,440][clamp(Math.floor((x-223)/56),0,4)];
-    tone(f*1.3,f,.24,.47);tone(f*2,f*2,.055,.32);discover(2);tapSpring('press',9);
+    discover(2);tapSpring('press',9);
     if(++belly%3===0)say('咕噜噜……');
   }else if(zone==='ear'){
-    tapSpring(x<350?'left':'right',8);discover(1);wiggle=1.9;tone(310,530);
+    tapSpring(x<350?'left':'right',8);discover(1);wiggle=1.9;
     say(m.soft<.5?'是尾巴自己动的。':'尾巴，停一下呀！');
   }else if(zone==='nose'){
-    tapSpring('boop',18);tone(430,210,.16);say('啵！',1.5);
+    tapSpring('boop',18);say('啵！',1.5);
   }else if(zone==='paw'){
-    tone(460,620);tapSpring('arm',8);say('握爪！',1.8);
+    tapSpring('arm',8);say('握爪！',1.8);
   }else{
-    tone(230,315,.1);tapSpring('squish',6);
+    tapSpring('squish',6);
     if(zone==='head'&&++pat%3===0)say(m.soft<.5?'……没躲。':'再五分钟……');
     if(onTail(zone))wiggle=.74;
   }
@@ -237,7 +270,7 @@ function drag(e){
 function release(e){
   let p=pointers.get(e.pointerId);if(!p)return;
   p.released=true;pointers.delete(e.pointerId);
-  if(p.zone){tapSpring('bump',-p.force*6);if(p.age>.6&&!night)tone(245,184,.09,.43)}
+  if(p.zone)tapSpring('bump',-p.force*6);
   screenCanvas.style.cursor='grab';
 }
 screenCanvas.onpointerdown=begin;screenCanvas.onpointermove=drag;
@@ -251,7 +284,7 @@ screenCanvas.onkeydown=e=>{
   if(e.code==='Space'&&!e.repeat){
     e.preventDefault();enableSound();tapSpring('squish',17);wiggle=1.2;discover(0);
     keyPetUntil=time+.65;
-    puff(330,164,2,m.soft<.35?'shine':'heart');tone(262,349);
+    puff(330,164,2,m.soft<.35?'shine':'heart');patSound('head');
   }
 };
 
@@ -316,11 +349,11 @@ function animate(dt){
     }
   }
   if(cuddle>.81){
-    cuddle=0;guest=5.3;discover(4);say('尾巴里有怪！');tone(510,830);tone(670,400,.15,.3,.18);
+    cuddle=0;guest=5.3;discover(4);say('尾巴里有怪！');patSound('ear');
   }
   if(n>1){discover(7);press=max(.6,press)}
   if(night)fast=0;
-  if(fast&&m.laugh<.18){tone(320,520);tone(430,630,.12,.19,.16);say('嘿嘿，好痒！',2);discover(3)}
+  if(fast&&m.laugh<.18){patSound('paw');say('嘿嘿，好痒！',2);discover(3)}
   if(tip&&!night){
     nap+=dt;if(nap>1.65){discover(5);toggleSleep(true,true)}
   }else nap=max(0,nap-dt*.88);
@@ -364,8 +397,10 @@ function animate(dt){
   m.lookY=spring('eyeY',looking?clamp((handY-262)/130,-1,1):-m.missing,dt);
   if(audio&&hum&&sound){
     const t=audio.currentTime;
-    hum.gain.setTargetAtTime((night?.049:m.joy*.046)*(.67+.32*sin(time*3.6)),t,.09);
-    air.gain.setTargetAtTime(speed*(mode==='comb'?.24:.135),t,.055);
+    hum.gain.setTargetAtTime((night?.22:m.joy*.26)*(.63+.33*sin(time*3.6)+.12*sin(time*139)),t,.025);
+    const comb=mode==='comb';
+    brush.frequency.setTargetAtTime((comb?1050:580)+speed*740,t,.05);
+    air.gain.setTargetAtTime(Math.sqrt(speed)*(comb?.21:.17)*(night?.4:1),t,.055);
   }
   if(time>speechUntil)$('talk').classList.add('hide');
 }
