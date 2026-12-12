@@ -27,8 +27,21 @@ function discover(i){
   if(seen.has(i))return;
   seen.add(i);remember('notes',[...seen]);$('book').classList.add('fresh');
 }
+function alignSpeech(){
+  const label=$('talk').firstElementChild;
+  if(!label.textContent)return;
+  // 按字形边缘对齐，扣除全角标点自带的空白和末字后的字距。
+  const style=getComputedStyle(label);
+  c.save();
+  c.font=style.fontWeight+' '+style.fontSize+' '+style.fontFamily;
+  const metrics=c.measureText(label.textContent);
+  c.restore();
+  label.style.marginLeft=metrics.actualBoundingBoxLeft+'px';
+  label.style.marginRight=(metrics.actualBoundingBoxRight-metrics.width-parseFloat(style.letterSpacing))+'px';
+}
 function say(text,seconds=2.7){
   $('talk').firstElementChild.textContent=text;
+  alignSpeech();
   $('talk').classList.remove('hide');speechUntil=time+seconds;
 }
 function landscape(){
@@ -48,6 +61,7 @@ function resize(){
   scale=min((floor-H*(H<540?.025:.037))/727,W/828);
   ox=W/2-scale*362;oy=floor-600*scale;
   const talk=$('talk');
+  alignSpeech();
   talk.style.left=(mobile?W*.31:max(113,ox+62*scale))+'px';
   talk.style.top=(mobile?max(H*.19,oy-188*scale):max(H*.14,oy-17*scale))+'px';
   poseTail([],0);
@@ -108,7 +122,7 @@ function puff(x,y,n=1,kind='heart'){
 function toggleSleep(value,secret=false){
   night=value;nap=0;
   $('sleep').setAttribute('aria-pressed',night);
-  $('sleep').lastElementChild.textContent=night?'叫醒':'哄睡';
+  $('sleep').setAttribute('aria-label',night?'叫醒':'哄睡');
   landscape();
   say(night?(secret?'我才没……困……':'呼……呼……'):'唔，天亮啦？',3);
   tone(night?329:392,night?262:523,.12,.8);tone(night?220:659,night?196:659,.09,.9,.35);
@@ -302,7 +316,7 @@ function animate(dt){
     }
   }
   if(cuddle>.81){
-    cuddle=0;guest=5.3;discover(4);say('尾巴里有人！');tone(510,830);tone(670,400,.15,.3,.18);
+    cuddle=0;guest=5.3;discover(4);say('尾巴里有怪！');tone(510,830);tone(670,400,.15,.3,.18);
   }
   if(n>1){discover(7);press=max(.6,press)}
   if(night)fast=0;
