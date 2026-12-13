@@ -235,16 +235,114 @@ function face(c,t,m){
   }
   c.restore();
 }
-// A tiny tenant peeks out of the coat.
-function tenant(c,t,m){
-  const perch=tailPoint(656,156-57*m.guest);
-  c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);c.scale(m.guest*perch.size,m.guest*perch.size);
-  spot(c,0,5,76,44,'#050412dd');
-  line(c,'M-37 1 Q-45 -18 -40 -54 Q-30 -46 -16 -39 Q3 -45 20 -37 Q36 -42 37 -49 Q45 -29 38 -14 Q51 0 39 11 Q0 29 -37 1','#10101c');
-  for(let s of [-1,1]){
-    oval(c,s*17,-12,6,8,'#ffffdf');oval(c,s*27,11,10,7,'#14121d');
+// Short velvet on a rounded surface. Cache the lit coat, including the
+// grazing hairs, so combing does not redraw thousands of strands per frame.
+function guestCoat(){
+  const img=sheet(384,312),g=img.getContext('2d'),rand=random(912);
+  g.scale(4,4);g.translate(48,39);
+  oval(g,0,0,40,31,glow(g,-11,-18,46,'#555669','#232335','#090a13'));
+  for(let i=0;i<11500;i++){
+    const a=rand()*tau,r=sqrt(rand()),u=r*cos(a),v=r*sin(a);
+    const x=40*u,y=31*v,z=sqrt(1-r*r);
+    // A cool key light high on the left and a soft bounce on the right.
+    const light=max(0,-.45*u-.82*v+.33*z);
+    const rim=pow(1-z,2)*(.8-.38*v+.21*u);
+    const value=8+56*light**2+49*rim+14*max(0,u)**3+14*(rand()+rand()-1);
+    const flow=Math.atan2(v+.3,u)+.21*sin(x*.31+y*.22)+(rand()-.5)*.84;
+    const len=(1.6+3.9*r)*(.48+.65*rand());
+    const dx=len*cos(flow),dy=len*sin(flow),w=.13+.53*rand();
+    const nx=w*dy/len,ny=-w*dx/len;
+    g.fillStyle=`rgb(${value},${value+1},${value+10+value*.14})`;
+    g.beginPath();g.moveTo(x,y);
+    g.quadraticCurveTo(x+dx*.42-nx,y+dy*.42-ny,x+dx,y+dy);
+    g.quadraticCurveTo(x+dx*.42+nx,y+dy*.42+ny,x,y);g.fill();
   }
-  line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);
+  return img;
+}
+
+function guestEar(){
+  const ear=sheet(160,184),g=ear.getContext('2d'),rand=random(321);
+  g.scale(4,4);g.translate(18,31);
+  const outer=new Path2D('M-16 2 Q-7 -12 13 -25 Q18 -28 17 -9 Q17 3 12 13Z');
+  line(g,outer,wash(g,-26,36,'#4b4c61','#252638','#090914'));
+  line(g,'M-7 -3 Q1 -10 12 -19 Q14 -7 9 3Z',glow(g,4,-5,14,'#6f5565','#3b2f43','#100f1b'));
+  for(let i=0;i<1600;i++){
+    const x=rand()*34-16,y=rand()*32-25;
+    if(!g.isPointInPath(outer,(x+18)*4,(y+31)*4))continue;
+    const v=clamp(21-y*1.9+rand()*49-27,6,103);
+    const dx=(12-x)*.2+rand()*2-1,dy=-1-rand()*4;
+    g.fillStyle=`rgba(${v},${v+1},${v+15},.52)`;
+    g.beginPath();g.moveTo(x-.42,y);g.lineTo(x+dx,y+dy);g.lineTo(x+.42,y);g.fill();
+  }
+  return ear;
+}
+
+// Taper and fade the loose tail hairs where they settle back into the tail.
+function guestFringe(){
+  const img=sheet(480,160),g=img.getContext('2d'),rand=random(324);
+  g.scale(4,4);g.translate(60,0);
+  for(let i=0;i<480;i++){
+    const x=100*rand()-50,y=26-.002*x*x+rand()*10;
+    const length=5+rand()*12-5*exp(-((abs(x)-27)**2)/86);
+    const v=17+rand()*33,a=.72*(1-(x/50)**4);
+    line(g,`M${x-1.3} ${y} q2 -5 ${x*.15+rand()*6-3} ${-length} L${x+1.3} ${y}Z`,
+      `rgba(${v},${v+1},${v+13},${a})`);
+  }
+  g.globalCompositeOperation='destination-in';
+  g.fillStyle=wash(g,13,18,'#000','#000a','#0000');
+  g.fillRect(-60,0,120,40);
+  return img;
+}
+
+// The little visitor comes up through a parting in the tail. The front
+// edge of that parting stays put while the head rises behind it.
+let visitor;
+function tenant(c,t,m){
+  const show=m.guest,perch=tailPoint(axis,156-57*show);
+  const turn=-.31*clamp((perch.x-hip.x)/350,-1,1)+(smallMotion?0:.08*sin(t*2.4));
+  const lift=ease(.08,.95,show),rise=1-lift;
+  const nod=smallMotion?0:1.2*sin(t*3.7);
+  visitor??={coat:guestCoat(),ear:guestEar(),fringe:guestFringe()};
+  c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);
+  c.scale(perch.size,perch.size);c.globalAlpha=ease(.015,.38,show);
+  spot(c,4,9,79,53,'#030311ed');
+  spot(c,0,16,57,17,'#03030afc');
+  c.save();
+  c.clip(new Path2D('M-72 -100H72V12 Q0 28 -72 12Z'));
+  c.translate(0,-12+rise*83+nod);if(!smallMotion)c.rotate(.045*sin(t*2.6)*lift);
+  for(const side of [-1,1]){
+    const near=1-side*turn*.26;
+    c.save();c.translate(side*24-9*turn,-18);c.scale(side*near,near);
+    c.drawImage(visitor.ear,-18,-31,40,46);c.restore();
+  }
+  c.drawImage(visitor.coat,-48,-39,96,78);
+
+  // Project both luminous eyes and the mouth around the same ellipsoid.
+  // The far eye narrows and the ears behind the face drift the other way.
+  for(const side of [-1,1]){
+    const a=turn+side*.455,x=40*sin(a),z=cos(a);
+    c.save();c.translate(x,2+3*(1-z));c.scale(z,1);
+    spot(c,0,0,16,16,'#050410e6');
+    spot(c,0,0,13,14,'#ffeaa339');
+    oval(c,0,0,7.2,8.1,glow(c,-2,-3,11,'#ffffff','#fffbd2','#ffc970'));
+    c.restore();
+  }
+  c.save();c.translate(39*sin(turn),13);c.scale(cos(turn),1);
+  c.lineCap='round';line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);c.restore();
+  c.restore();
+
+  // Forepaws overlap the rim and cast small contact shadows into the nap.
+  for(const side of [-1,1]){
+    const paw=ease(.17,.78,show)*(1-.09*side*turn);
+    if(!paw)continue;
+    c.save();c.translate(side*27+turn*4,14+side*turn*4);
+    c.rotate(-side*.24);c.scale(paw,paw);
+    spot(c,1,5,19,12,'#04040bfa');
+    c.drawImage(visitor.coat,-14,-11,28,22);
+    for(const x of [-3,3])line(c,`M${x} 4l${x*.33} 3`,'#080913bc',1.15);
+    c.restore();
+  }
+  c.drawImage(visitor.fringe,-60,0,120,40);
   c.restore();
 }
 function monster(c,t,m){
