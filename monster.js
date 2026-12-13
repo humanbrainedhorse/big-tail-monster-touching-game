@@ -277,45 +277,56 @@ function guestEar(){
   return ear;
 }
 
-// A hollow in the tail. Both the cutout and the foreground hairs follow
-// the same curved edge, so the real tail stays visible below the cheeks.
-function guestFringe(){
-  const img=sheet(480,320),g=img.getContext('2d'),rand=random(324);
-  g.scale(4,4);g.translate(60,40);
-  const edge=x=>22-32*(x/46)**4;
-  const opening=new Path2D();
-  opening.moveTo(-60,-100);opening.lineTo(60,-100);
-  for(let x=56;x>=-56;x-=2)opening.lineTo(x,edge(x));
-  opening.closePath();
-  for(let i=0;i<760;i++){
-    const x=110*rand()-55,y=edge(x)+4+rand()*10;
-    const length=6+rand()*6+max(0,abs(x)-34)*.45;
-    const dx=-x*.055+2*sin(x*.37)+rand()*4-2;
-    const v=23+rand()*38,a=.88*(1-(x/55)**4);
-    line(g,`M${x-1.2} ${y} q${dx*.25} -5 ${dx} ${-length} L${x+1.2} ${y}Z`,
-      `rgba(${v},${v+1},${v+13},${a})`);
+// Cut the parting into the guest's silhouette. The strands showing through
+// are the moving tail itself, so they share its lighting and colour.
+function guestMask(){
+  const mask=sheet(480,400),g=mask.getContext('2d'),rand=random(324);
+  const edge=x=>22-32*(x/46)**4+1.1*sin(x*.29)+.7*sin(x*.54);
+  const pixels=g.createImageData(mask.width,mask.height);
+  for(let i=0;i<mask.width;i++){
+    const x=i/4-60,y=edge(x);
+    // Widen the vertical transition where the parting climbs the cheeks.
+    const fade=6*hypot(1,128*x**3/46**4);
+    for(let j=0;j<mask.height;j++){
+      pixels.data[4*(j*mask.width+i)+3]=255*ease(-fade,fade,y+60-j/4);
+    }
   }
-  // Feather the roots into the moving tail without leaving a hard seam.
-  g.globalCompositeOperation='destination-in';
-  g.filter='blur(12px)';
-  g.translate(0,4);g.fill(opening);
-  return {img,opening};
+  g.putImageData(pixels,0,0);
+  g.scale(4,4);g.translate(60,60);
+  // Interleave short cheek fluff and longer, gently curved tufts of tail.
+  for(let i=0;i<1200;i++){
+    const x=100*rand()-50,y=edge(x),tail=i%3!==0;
+    const sign=tail?-1:1,root=y-sign*(2+rand()*5);
+    // Shorten the tufts near the eyes and sweep the sides around the face.
+    const length=sign*(5+rand()*(tail?9:4))/(1+(x/40)**4);
+    const dx=sign*(x*.05+2*sin(x*.26)+rand()*3-1.5);
+    const w=.18+rand()*.68;
+    g.globalCompositeOperation=tail?'destination-out':'source-over';
+    g.globalAlpha=(tail?.22:.12)+rand()*.43;
+    g.beginPath();g.moveTo(x-w,root);
+    g.quadraticCurveTo(x+dx*.3-w,root+length*.57,x+dx,root+length);
+    g.quadraticCurveTo(x+dx*.3+w,root+length*.57,x+w,root);g.fill();
+  }
+  // Keep the face clear even at the furthest turn.
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;
+  g.scale(1,.45);
+  oval(g,0,-6,40,40,glow(g,0,-6,40,'#000','#000','#000','#0000'));
+  return mask;
 }
 
 // The little visitor comes up through a parting in the tail. The front
 // edge of that parting stays put while the head rises behind it.
 let visitor;
-function tenant(c,t,m){
+function tenant(ctx,t,m){
   const show=m.guest,perch=tailPoint(axis,156-57*show);
   const turn=-.25*clamp((perch.x-hip.x)/350,-1,1)+(smallMotion?0:.06*sin(t*2.4));
   const lift=ease(.08,.95,show),rise=1-lift;
   const nod=smallMotion?0:1.2*sin(t*3.7);
-  visitor??={coat:guestCoat(),ear:guestEar(),fringe:guestFringe()};
-  c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);
-  c.scale(perch.size,perch.size);c.globalAlpha=ease(.015,.38,show);
-  spot(c,0,0,62,42,'#030311b0');
+  visitor??={coat:guestCoat(),ear:guestEar(),mask:guestMask(),layer:sheet(480,400)};
+  const c=visitor.layer.getContext('2d');
+  c.setTransform(4,0,0,4,240,240);
+  c.clearRect(-60,-60,120,100);
   c.save();
-  c.clip(visitor.fringe.opening);
   c.translate(0,5+rise*66+nod);if(!smallMotion)c.rotate(.045*sin(t*2.6)*lift);
   for(const side of [-1,1]){
     const near=1-side*turn*.26;
@@ -338,8 +349,15 @@ function tenant(c,t,m){
   c.lineCap='round';line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);c.restore();
   c.restore();
 
-  c.drawImage(visitor.fringe.img,-60,-40,120,80);
-  c.restore();
+  c.globalCompositeOperation='destination-in';
+  c.drawImage(visitor.mask,-60,-60,120,100);
+  c.globalCompositeOperation='source-over';
+
+  ctx.save();ctx.translate(perch.x,perch.y);ctx.rotate(perch.angle*.54);
+  ctx.scale(perch.size,perch.size);ctx.globalAlpha=ease(.015,.38,show);
+  spot(ctx,0,0,62,42,'#030311b0');
+  ctx.drawImage(visitor.layer,-60,-60,120,100);
+  ctx.restore();
 }
 function monster(c,t,m){
   const {joy,laugh,sleep,press,lean,breath,arm,headX,headY,tilt,bump,ear}=m;
