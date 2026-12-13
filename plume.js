@@ -20,7 +20,6 @@ function makePlume(){
   uniform vec4 spine[96];
   uniform vec3 lens;
   uniform vec2 room;
-  uniform vec2 drift;
   uniform float night;
   uniform bool skin;
   uniform bool downLayer;
@@ -34,14 +33,19 @@ function makePlume(){
     int i=3*int(root.w);
     float f=fract(root.w);
     vec4 center=mix(spine[i],spine[i+3],f);
-    vec3 t=normalize(mix(spine[i+1],spine[i+4],f).xyz);
-    vec3 b=normalize(mix(spine[i+2],spine[i+5],f).xyz);
+    vec4 tangent=mix(spine[i+1],spine[i+4],f);
+    vec4 sideAxis=mix(spine[i+2],spine[i+5],f);
+    vec3 t=normalize(tangent.xyz);
+    vec3 b=normalize(sideAxis.xyz);
+    vec3 scale=vec3(tangent.w,1./tangent.w,1.);
     mat3 frame=mat3(b,normalize(cross(t,b)),t);
-    vec3 normal=frame*surface.xyz;
-    vec3 p=center.xyz+frame*vec3(root.xy,0.)*center.w;
-    vec3 delta=frame*strand.xyz;
+    vec3 normal=normalize(frame*(surface.xyz/scale));
+    vec3 p=center.xyz+frame*(vec3(root.xy,0.)*scale)*center.w;
+    vec3 delta=frame*(strand.xyz*scale);
     float flow=smoothstep(3.,29.,root.w)*smoothstep(45.,99.,length(delta));
-    vec3 drag=-flow*frame*vec3(19.*tanh(.68*drift.x),9.*tanh(drift.y),0.);
+    // The guard hairs follow local motion more loosely than the down.
+    float trailing=sideAxis.w*(downLayer?12.:29.);
+    vec3 drag=-flow*(b*trailing+normal*(.21*trailing*dot(normal,b)));
     float u=0., side=0.;
     if(!skin){
       u=float(gl_VertexID/2)/5.;
@@ -50,7 +54,7 @@ function makePlume(){
     // Arch the guard hairs above the down, bending neighbouring locks together.
     vec3 curl=root.z*cross(t,normal);
     vec3 arch=normal*(61.+12.*flow)+curl+vec3(0.,-12.,0.);
-    vec3 droop=drag+vec3(0.,7.,0.)*flow;
+    vec3 droop=drag+vec3(0.,flow*(10.+8.*normal.y),0.);
     vec3 world=p+u*delta+u*(1.-u)*arch+u*u*droop;
     fiber=vec2(side,(skin||downLayer) ? -1. : u);
     normal=normalize(normal+.003*curl+.09*flow*t);
@@ -107,7 +111,7 @@ function makePlume(){
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const loc=name=>gl.getUniformLocation(program,name);
-  const room=loc('room'),drift=loc('drift');
+  const room=loc('room');
   const spine=loc('spine[0]'),lens=loc('lens'),nightLoc=loc('night'),skin=loc('skin');
   const data=new Float32Array(96*4);
   const rand=random(729);
@@ -190,14 +194,13 @@ function makePlume(){
     const loft=plumeLoft();
     for(let i=0;i<32;i++){
       const a=sections[baseIndex+stride*i],k=i*12,r=hypot(a.tx,a.ty);
-      data[k]=a.wx;data[k+1]=a.wy;data[k+2]=a.z;data[k+3]=a.width*loft;
-      data[k+4]=a.tx;data[k+5]=a.ty;data[k+6]=a.tz;
-      data[k+8]=-a.ty/r;data[k+9]=a.tx/r;
+      data[k]=a.wx;data[k+1]=a.wy;data[k+2]=a.z;data[k+3]=a.bulk*loft;
+      data[k+4]=a.tx;data[k+5]=a.ty;data[k+6]=a.tz;data[k+7]=a.oval;
+      data[k+8]=-a.ty/r;data[k+9]=a.tx/r;data[k+11]=a.drift;
     }
     gl.viewport(0,0,canvas.width,canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
     gl.uniform4fv(spine,data);
-    gl.uniform2f(drift,swing.velocity,swing.lift);
     gl.uniform2f(room,sideRoom(),headRoom());
     gl.uniform3f(lens,camera.distance,camera.rise,tailAspect());
     gl.uniform1f(nightLoc,night?1:0);
@@ -233,14 +236,14 @@ function touchesPlume(x,y){
   // Only the skin expands in portrait mode. The down and tip keep their length.
   const extra=148*(plumeLoft()-1);
   // Include wispy ends beyond the opaque undercoat, especially on narrow screens.
-  const fringe=11+2*narrowView();
+  const fringe=8+2*narrowView();
   for(let i=0;i<25;i++){
     const p=sections[baseIndex+3*i],s=i*3*stepSize/tailLength;
     const r=s<.57 ? 60+(154+extra)*ease(.055,.59,s) :
       66+(148+extra)*sqrt(max(0,1-((s-.57)/(.294-.001*extra))**2));
     const a=p.wx,b=p.wy+camera.rise,c=p.z-camera.distance;
     const t=(a*dx+b*dy+c*dz)*inv;
-    if((a-t*dx)**2+(b-t*dy)**2+(c-t*dz)**2<((r+fringe)*p.width)**2)return true;
+    if((a-t*dx)**2+(b-t*dy)**2+(c-t*dz)**2<((r*p.oval+fringe)*(.45+.55*p.bulk))**2)return true;
   }
   return false;
 }

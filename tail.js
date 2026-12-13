@@ -126,18 +126,15 @@ function moveTail(dt,excitement){
 function poseTail(held,dt){
   const narrow=narrowView();
   const curl=1.25*sin(swing.angle);
-  const projection=tailAspect();
   const reach=1.095+.102*clamp(oy/scale/200-1)*narrow;
   const arc=.58+.49*sin(swing.angle)**2;
-  const {distance,rise}=camera;
-  // Widen the Canvas fallback and its inverse touch mapping together.
-  const flatWidth=plume ? 1 : 1.06-.04*narrow;
+  const steps=max(1,Math.ceil(dt*120)),h=dt/steps;
   let x=0,y=0,z=0;
   const last=Math.ceil((tailBase+tailMargin)/stepSize);
   const blend=1-exp(-dt*14);
   for(let i=-baseIndex;i<=last;i++){
     const v=tailBase-i*stepSize,s=clamp((tailBase-v)/tailLength);
-    const a=sections[i+baseIndex]??={width:1,stretch:1};
+    const a=sections[i+baseIndex]??={width:1,stretch:1,drift:0,oval:1};
     let pinch=0,pull=0;
     for(const p of held){
       const g=p.grip,w=exp(-(((v-g.row)/124)**2));
@@ -171,15 +168,69 @@ function poseTail(held,dt){
       y+=step*(prev.ty+a.ty);
       z+=step*(prev.tz+a.tz);
     }
+    // Leave the driving spine intact. The filling follows in world space,
+    // so it can keep travelling after the tail has reversed direction.
+    if(!a.mass||!dt)a.mass={x,y,z,vx:0,vy:0,vz:0};
+    const mass=a.mass;
+    const freq=22-13*s;
+    for(let j=0;j<steps;j++){
+      const k=h*freq;
+      mass.vx+=k*(freq*(x-mass.x)-1.24*mass.vx);
+      mass.vy+=k*(freq*(y-mass.y)-1.24*mass.vy);
+      mass.vz+=k*(freq*(z-mass.z)-1.24*mass.vz);
+      mass.x+=h*mass.vx; mass.y+=h*mass.vy; mass.z+=h*mass.vz;
+    }
+    const dx=mass.x-x,dy=mass.y-y,dz=mass.z-z;
+    const mobility=smallMotion ? .14 : 1;
+    const limit=16+79*s,weight=mobility*s*(1.52-.64*s);
+    const lag=weight/sqrt(1+(dx*dx+dy*dy+dz*dz)/(limit*limit));
+    const speed2=mass.vx**2+mass.vy**2+mass.vz**2;
+    const speed=mobility*speed2/(speed2+550**2);
+    // The moving coat draws out slightly, then settles lower at the end.
+    const drop=s*s*(17+30*sin(swing.angle)**2)*(1-.63*speed);
+    const draw=15*speed*s;
+    a.wx=x+dx*lag+draw*a.tx;
+    a.wy=y+dy*lag+draw*a.ty+drop;
+    a.z=z+dz*lag+draw*a.tz;
+    a.coreX=x; a.coreY=y; a.coreZ=z;
+  }
+  projectCoat(dt);
+}
+
+// Tilt the cross-sections with the filling, not with the rigid centreline.
+// Use the same deformed positions for rendering, picking and attached effects.
+function projectCoat(dt){
+  const {distance,rise}=camera,projection=tailAspect();
+  const flatWidth=plume ? 1 : 1.06-.04*narrowView();
+  for(let i=0;i<sections.length;i++){
+    // Measure over a short span so an individual joint cannot crease the fur.
+    const a=sections[i],l=sections[max(0,i-6)],r=sections[min(i+6,sections.length-1)];
+    const s=clamp((i-baseIndex)*stepSize/tailLength);
+    const x=a.wx,y=a.wy,z=a.z;
+    const ux=r.wx-l.wx,uy=r.wy-l.wy,uz=r.z-l.z;
+    const len=hypot(ux,uy,uz)||1;
+    a.tx=ux/len;a.ty=uy/len;a.tz=uz/len;
+    // Spread a compressed slice and narrow a stretched one. Preserve the
+    // cross-section area when rounding out towards the camera.
+    const rest=hypot(r.coreX-l.coreX,r.coreY-l.coreY,r.coreZ-l.coreZ);
+    const squash=clamp(sqrt(rest/len),.93,1.07);
+    const lateral=(a.mass.vy*a.tx-a.mass.vx*a.ty)/max(.2,hypot(a.tx,a.ty));
+    const slip=(smallMotion ? .1 : 1)*Math.tanh(lateral/510);
+    const lowerEdge=y+sqrt(max(0,1-a.ty*a.ty))*(60+145*ease(.055,.59,s));
+    const nearFloor=ease(-45,120,lowerEdge)*ease(.04,.45,s);
+    const response=1-exp(-dt*(17-9*s));
+    a.drift+=(slip-a.drift)*response;
+    const oval=1+.062*a.drift**2-.085*nearFloor;
+    a.oval+=(oval-a.oval)*response;
+    a.bulk=a.width*squash;
     const size=distance/(distance-z);
-    a.wx=x;a.wy=y;
-    a.z=z;a.size=size;
+    a.size=size;
     a.x=hip.x+projection*size*x;
     a.y=hip.y-rise+size*(y+rise);
     // Project the tangent as well, so that the fur wraps across the bend.
     const dx=a.tx+x*a.tz/(distance-z);
     const dy=a.ty+(y+rise)*a.tz/(distance-z);
-    const radius=flatWidth*a.width*size/hypot(dx,dy);
+    const radius=flatWidth*a.bulk*a.oval*size/hypot(dx,dy);
     a.xx=-dy*radius*projection;
     a.xy=dx*radius;
     a.angle=Math.atan2(dx,-dy);
