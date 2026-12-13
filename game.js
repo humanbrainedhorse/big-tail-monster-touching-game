@@ -558,6 +558,32 @@ function touchFX(dt){
     }
   }
 }
+function drawPudding(c,f){
+  // 盘沿和布丁在盘面上的投影
+  oval(c,0,34,59,16,wash(c,33,17,'#dfcfbb','#b89e94'));
+  oval(c,0,30,60,16,'#fffdf4');
+  oval(c,0,31,53,12,wash(c,19,24,'#c7afa0','#fff2d5'));
+  oval(c,3,30,47,11,'#a45428a8');
+
+  // 以底部为支点，盘子保持稳定
+  const sway=.075*sin(2*tau*f)*sin(PI*f);
+  c.transform(1,0,sway,1,-26*sway,0);
+  const body=new Path2D('M-32 -28L-45 23C-50 43 50 43 45 23L32 -28Z');
+  line(c,body,stops(c.createLinearGradient(-44,0,44,0),
+    ['#e89532','#ffdf73','#fff1a1','#ffda62','#efa034','#c96a29']));
+  line(c,body,wash(c,-19,56,'#d7662280','#ffdb4300','#ffed8500','#cf641e85'));
+  oval(c,-25,5,4,14,'#fffbd4df',.22);
+  oval(c,-29,23,3,3,'#fffbd4bd');
+
+  // 焦糖沿弧形边缘垂下
+  line(c,'M-32 -28C-31 -16 31 -16 32 -28L35 -15C34 -9 30 -14 29 -3C28 6 18 5 18 -5C18 -18 1 -6 -14 -12C-22 -15 -19 -6 -26 -8Q-34 -10 -34 -19Z',
+    stops(c.createLinearGradient(-34,0,34,0),['#9f3d18','#e7802d','#b34715','#732514']));
+  oval(c,0,-28,32.5,10,wash(c,-38,20,'#ad4216','#f69a38'));
+  oval(c,-19,-26,8,2,'#ffdb89',.2);
+  oval(c,5,-27,14,5,'#802113a6');
+  oval(c,0,-39,12,12,glow(c,-5,-44,18,'#ffab82','#ff5043','#b2182a'));
+  oval(c,-5,-44,3.5,2.4,'#fff2d9',-.6);
+}
 function extras(dt){
   for(let i=sparks.length-1;i>=0;i--){
     let s=sparks[i];s.age+=dt;
@@ -594,9 +620,7 @@ function extras(dt){
   if(meals.length&&!meals[0].gone){
     const f=clamp(meals[0].age/.74);
     c.save();c.translate(m.headX+190*(f-1),m.headY+52+175*(1-f)**2-61*sin(f*PI));c.rotate(.18*sin(f*tau));
-    let s=sin(PI*f)**.4;c.scale(s,s);oval(c,0,31,60,16,'#fff7de');
-    line(c,'M-46 26L-32 -28H32L46 26Q0 45 -46 26',wash(c,-30,55,'#f9a42f','#ffeb89'));
-    oval(c,0,-28,33,10,'#af5626');oval(c,0,-39,12,12,'#f55955');c.restore();
+    const s=sin(PI*f)**.4;c.scale(s,s);drawPudding(c,f);c.restore();
   }
 }
 function frame(now){
