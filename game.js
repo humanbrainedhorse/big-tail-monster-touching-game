@@ -203,6 +203,7 @@ function begin(e){
   pointers.set(e.pointerId,p);
   if(night&&zone==='nose'){toggleSleep(false);return}
   if(night)return;
+  if(mode==='pet'&&!smallMotion&&!onTail(zone))noticePet();
   if(zone==='belly'){
     const f=[220,262,330,392,440][clamp(Math.floor((x-223)/56),0,4)];
     tone(f*1.3,f,.24,.47);tone(f*2,f*2,.055,.32);discover(2);tapSpring('press',9);

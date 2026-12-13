@@ -6,7 +6,7 @@ const axis=656,tailBase=552,tailLength=548;
 const onTail=zone=>zone==='tail'||zone==='tip';
 // The root supplies the muscle stroke. The other joints retain momentum.
 const swing={recovery:1,flick:0,angle:1,velocity:0,depth:.08,lift:0,holding:false,side:1,
-  from:1,to:-.94,progress:0,stroke:0,petSide:0,petKind:'',widePasses:0,beat:0,duration:1.88,rest:.12};
+  from:1,to:-.94,progress:0,stroke:0,petSide:0,petKind:'',widePasses:0,beat:0,duration:1.88,rest:.85};
 const joints=[swing,...Array.from({length:5},()=>({angle:1,velocity:0,depth:.08,lift:0}))];
 // Camera above the hip, looking along -Z. Positive Z points towards the player.
 const camera={distance:1250,rise:174};
@@ -20,6 +20,18 @@ const narrowView=()=>clamp((1170-W/scale)/342);
 function gripTail(x,y,local){
   return {angle:swing.angle,bearing:bearing(x,y),radius:radiusAt(x,y),row:local.v,anchor:local,
     depth:swing.depth,bend:joints.map(j=>j.angle-swing.angle),dip:joints.map(j=>j.depth-swing.depth)};
+}
+
+// Notice even a tap between frames. Sliding between body parts is still
+// one greeting. Direct manipulation of the tail never requests a wave.
+const attention={first:-10,last:-10,ask:false};
+function noticePet(){
+  if(time-attention.last>.45){
+    attention.first=time;
+    tipCurl.next=time+1.3;
+  }
+  attention.last=time;
+  attention.ask=time-attention.first>.32;
 }
 
 // A centred stroke opens up the arc. Off-centre strokes keep it near the
@@ -41,6 +53,8 @@ function tailCue(){
       belly||=p.zone==='belly';
     }
   }
+  if(!pet||meals.length)attention.ask=false;
+  else if(count||crown)noticePet();
   // A sustained rub shares the crown sweep. Only motion renews the passes,
   // so a resting hand lets the current round trip finish.
   if(!pet||(count&&!rubbing))swing.widePasses=0;
@@ -50,6 +64,16 @@ function tailCue(){
     swing.petSide=0;
     swing.petKind='wide';
     return changed;
+  }
+  // Finish promised sweeps before hesitating and asking for another stroke.
+  if(pet&&!count&&!crown){
+    if(swing.petKind==='ask')return false;
+    if(attention.ask&&time-attention.last>.08){
+      attention.ask=false;
+      swing.petKind='ask';
+      swing.petSide=0;
+      return true;
+    }
   }
   // A dead band prevents head bobbing from repeatedly changing the cue.
   const side=abs(x)>count*(swing.petSide?34:54)?Math.sign(x):0;
@@ -77,6 +101,10 @@ function nextStroke(){
     to=-flank;
     duration=1.18+.25*abs(from);
     rest=.09;
+  }else if(kind==='ask'){
+    to=flank*(outer ? .51 : .94);
+    duration=.85;
+    rest=.58;
   }else if(kind==='comb'){
     // Offer the near flank first, then leave time to catch it between sweeps.
     to=-flank;
@@ -113,11 +141,13 @@ function nextStroke(){
 }
 
 function driveTail(dt,happy,narrow){
-  const settle=max(m.sleep,m.missing*.81);
   const changed=tailCue();
-  const amplitude=swing.petKind==='wide' ? 1.26-.15*narrow :
+  const settle=max(m.sleep,m.missing);
+  const quiet=swing.petKind ? 0 : m.cool*(1-happy);
+  const delight=m.soft*m.joy;
+  const amplitude=swing.petKind==='wide' ? 1.26-.15*narrow+.055*delight :
     swing.petKind==='comb' ? 1.23-.12*narrow+.06*happy :
-    1.09-.18*narrow+(.24-.073*narrow)*happy;
+    1.09-.18*narrow+(.24-.073*narrow)*happy-.08*quiet+.055*delight;
   if(changed){
     // Redirect the current sweep without resetting joint velocities.
     swing.holding=false;
@@ -127,7 +157,7 @@ function driveTail(dt,happy,narrow){
       swing.to=Math.sign(swing.angle)||swing.side;
       swing.duration=.55+.36*abs(swing.to-swing.from);
     }else nextStroke();
-    swing.rest=0;
+    if(swing.petKind!=='ask')swing.rest=0;
   }else if(swing.holding){
     swing.holding=false;
     swing.from=swing.angle/amplitude;
@@ -139,13 +169,17 @@ function driveTail(dt,happy,narrow){
     swing.rest=.12;
   }
   if(abs(swing.angle)>.24&&settle<.12)swing.side=Math.sign(swing.angle);
-  if(swing.rest>0)swing.rest-=dt*(1+2*happy);
+  const asking=swing.petKind==='ask';
+  if(swing.rest>0)swing.rest-=dt*(asking ? 1 : 1+2*happy);
   else{
-    swing.progress+=dt*(1+1.75*happy)*(1-settle)/swing.duration;
+    // The more relaxed he gets, the less he holds back. Vary the rhythm
+    // of long happy sweeps without changing the location-based gestures.
+    const tempo=1+1.75*happy-.32*quiet+delight*(.43+.19*cos(swing.stroke*2.3));
+    swing.progress+=dt*(asking ? 1 : tempo)*(1-settle)/swing.duration;
     if(swing.progress>=1){
       swing.progress=0;
       swing.from=swing.to;
-      if(swing.widePasses&&--swing.widePasses===0)swing.petKind='';
+      if(asking||(swing.widePasses&&--swing.widePasses===0))swing.petKind='';
       nextStroke();
     }
   }
@@ -157,7 +191,8 @@ function driveTail(dt,happy,narrow){
   swing.flick=smallMotion ? 0 : -.13*swing.to*pause**2*(1-settle)*(1-happy)*
     sin(PI*max(0,(t-.70)/.30))**2;
   const aim=smallMotion ? .89+.048*sin(time*1.22) : amplitude*(swing.from+(swing.to-swing.from)*u);
-  return aim*(1-settle)+swing.side*settle*(1.13+.18*m.sleep-.2*narrow);
+  const flank=1.41+.13*m.sleep-.12*narrow-m.breath*1.45*m.sleep;
+  return aim*(1-settle)+swing.side*settle*flank;
 }
 
 // Two damped rotations per joint, stepped at most 1/120 s at a time.
@@ -182,7 +217,7 @@ function flexTail(h,happy,held){
 
 // Add a local bend after the main joints. A turn gathers the tip inward;
 // on a quiet flank the tip can give a second, independent little hook.
-const tipCurl={bend:0,velocity:0,at:-1,side:0,next:1.5};
+const tipCurl={bend:0,velocity:0,at:-1,side:0,next:.22,lift:0,drape:0};
 function flexTip(h,held){
   const tip=tipCurl;
   if(held.length){
@@ -200,10 +235,12 @@ function flexTip(h,held){
     tip.next=time+4.6+1.4*sin(2.3*swing.stroke);
   }
   const age=time-tip.at;
-  const hook=tip.side*ease(.06,.23,age)*(1-ease(.26,.69,age));
+  const slowAge=age/(1+.85*m.missing);
+  const hook=tip.side*ease(.06,.23,slowAge)*(1-ease(.26,.69,slowAge));
   const t=swing.progress;
   const tuck=swing.to*ease(.59,.86,t)*(1-ease(.89,1,t));
-  const goal=awake ? -(.34*tuck+.48*hook)*(1-m.sleep) : 0;
+  const strength=(1-.74*m.missing)*(1-m.sleep);
+  const goal=awake ? -(.34*tuck+.48*hook)*strength : 0;
   // Gather quickly but let the weight of the fur slow the release.
   const frequency=abs(goal)>abs(tip.bend) ? 20 : 11;
   tip.velocity+=h*frequency*((goal-tip.bend)*frequency-1.48*tip.velocity);
@@ -230,10 +267,17 @@ function moveTail(dt,excitement){
     if(!swing.holding){
       for(const joint of joints){joint.velocity*=.2;joint.lift*=.2}
     }
+    attention.ask=false;
     swing.holding=true;
     swing.petKind='';swing.petSide=0;swing.widePasses=0;
   }else{
     goal=driveTail(dt,happy,narrow);
+    const age=time-attention.first;
+    const perk=mode==='pet'&&!night&&!smallMotion ?
+      ease(0,.14,age)*(1-ease(.23,.75,age)) : 0;
+    tipCurl.lift=spring('tipLift',perk,dt,210,22);
+    const low=smallMotion ? 0 : max(.82*m.missing,m.sleep);
+    tipCurl.drape+=(low-tipCurl.drape)*(1-exp(-5*dt));
   }
   // Lift starts at the hip, with a separate spring for forward motion.
   const pitch=held.length ? held[0].grip.depth+.075*held[0].force :
@@ -256,7 +300,7 @@ function moveTail(dt,excitement){
 // from the turn in space, not a change in the length of the relaxed tail.
 function poseTail(held,dt){
   const narrow=narrowView();
-  const curl=1.25*sin(swing.angle);
+  const curl=(1.25-.75*tipCurl.drape)*sin(swing.angle);
   const reach=1.095+.102*clamp(oy/scale/200-1)*narrow;
   const arc=.58+.49*sin(swing.angle)**2;
   const steps=max(1,Math.ceil(dt*120)),h=dt/steps;
@@ -283,9 +327,11 @@ function poseTail(held,dt){
     const angle=p.angle+(q.angle-p.angle)*t,trail=angle-swing.angle;
     // Gravity lets the extended end sag slightly as the base lifts.
     const sag=.105*sin(angle);
+    // Straighten the outer tangents towards vertical for the first little lift.
+    const lift=tipCurl.lift*ease(.38,.88,s);
     const bend=tipCurl.bend*ease(.57,.98,s);
-    const yaw=swing.angle+.69*Math.tanh(trail/.69)-(curl-sag)*s*s+bend;
-    const pitch=p.depth+(q.depth-p.depth)*t+arc*(s-.5);
+    const yaw=(swing.angle+.69*Math.tanh(trail/.69)-(curl-sag)*s*s+bend)*(1-.48*lift);
+    const pitch=(p.depth+(q.depth-p.depth)*t+arc*(s-.5))*(1-.61*lift);
     a.tx=sin(yaw)*cos(pitch);
     a.ty=-cos(yaw)*cos(pitch);
     a.tz=sin(pitch);
@@ -319,7 +365,7 @@ function poseTail(held,dt){
     const speed2=mass.vx**2+mass.vy**2+mass.vz**2;
     const speed=mobility*speed2/(speed2+550**2);
     // The moving coat draws out slightly, then settles lower at the end.
-    const drop=s*s*(17+30*sin(swing.angle)**2)*(1-.63*speed);
+    const drop=s*s*(17+30*sin(swing.angle)**2)*(1-.63*speed)*(1-.8*lift);
     const draw=15*speed*s;
     a.wx=x+dx*lag+draw*a.tx;
     a.wy=y+dy*lag+draw*a.ty+drop;
