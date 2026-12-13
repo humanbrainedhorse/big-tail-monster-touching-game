@@ -283,7 +283,7 @@ function guestFringe(){
   g.scale(4,4);g.translate(60,0);
   for(let i=0;i<480;i++){
     const x=100*rand()-50,y=26-.002*x*x+rand()*10;
-    const length=5+rand()*12-5*exp(-((abs(x)-27)**2)/86);
+    const length=5+rand()*12;
     const v=17+rand()*33,a=.72*(1-(x/50)**4);
     line(g,`M${x-1.3} ${y} q2 -5 ${x*.15+rand()*6-3} ${-length} L${x+1.3} ${y}Z`,
       `rgba(${v},${v+1},${v+13},${a})`);
@@ -331,17 +331,6 @@ function tenant(c,t,m){
   c.lineCap='round';line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);c.restore();
   c.restore();
 
-  // Forepaws overlap the rim and cast small contact shadows into the nap.
-  for(const side of [-1,1]){
-    const paw=ease(.17,.78,show)*(1-.09*side*turn);
-    if(!paw)continue;
-    c.save();c.translate(side*27+turn*4,14+side*turn*4);
-    c.rotate(-side*.24);c.scale(paw,paw);
-    spot(c,1,5,19,12,'#04040bfa');
-    c.drawImage(visitor.coat,-14,-11,28,22);
-    for(const x of [-3,3])line(c,`M${x} 4l${x*.33} 3`,'#080913bc',1.15);
-    c.restore();
-  }
   c.drawImage(visitor.fringe,-60,0,120,40);
   c.restore();
 }
