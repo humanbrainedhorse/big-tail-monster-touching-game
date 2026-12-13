@@ -277,21 +277,29 @@ function guestEar(){
   return ear;
 }
 
-// Taper and fade the loose tail hairs where they settle back into the tail.
+// A hollow in the tail. Both the cutout and the foreground hairs follow
+// the same curved edge, so the real tail stays visible below the cheeks.
 function guestFringe(){
-  const img=sheet(480,160),g=img.getContext('2d'),rand=random(324);
-  g.scale(4,4);g.translate(60,0);
-  for(let i=0;i<480;i++){
-    const x=100*rand()-50,y=26-.002*x*x+rand()*10;
-    const length=5+rand()*12;
-    const v=17+rand()*33,a=.72*(1-(x/50)**4);
-    line(g,`M${x-1.3} ${y} q2 -5 ${x*.15+rand()*6-3} ${-length} L${x+1.3} ${y}Z`,
+  const img=sheet(480,320),g=img.getContext('2d'),rand=random(324);
+  g.scale(4,4);g.translate(60,40);
+  const edge=x=>22-32*(x/46)**4;
+  const opening=new Path2D();
+  opening.moveTo(-60,-100);opening.lineTo(60,-100);
+  for(let x=56;x>=-56;x-=2)opening.lineTo(x,edge(x));
+  opening.closePath();
+  for(let i=0;i<760;i++){
+    const x=110*rand()-55,y=edge(x)+4+rand()*10;
+    const length=6+rand()*6+max(0,abs(x)-34)*.45;
+    const dx=-x*.055+2*sin(x*.37)+rand()*4-2;
+    const v=23+rand()*38,a=.88*(1-(x/55)**4);
+    line(g,`M${x-1.2} ${y} q${dx*.25} -5 ${dx} ${-length} L${x+1.2} ${y}Z`,
       `rgba(${v},${v+1},${v+13},${a})`);
   }
+  // Feather the roots into the moving tail without leaving a hard seam.
   g.globalCompositeOperation='destination-in';
-  g.fillStyle=wash(g,13,18,'#000','#000a','#0000');
-  g.fillRect(-60,0,120,40);
-  return img;
+  g.filter='blur(12px)';
+  g.translate(0,4);g.fill(opening);
+  return {img,opening};
 }
 
 // The little visitor comes up through a parting in the tail. The front
@@ -299,17 +307,16 @@ function guestFringe(){
 let visitor;
 function tenant(c,t,m){
   const show=m.guest,perch=tailPoint(axis,156-57*show);
-  const turn=-.31*clamp((perch.x-hip.x)/350,-1,1)+(smallMotion?0:.08*sin(t*2.4));
+  const turn=-.25*clamp((perch.x-hip.x)/350,-1,1)+(smallMotion?0:.06*sin(t*2.4));
   const lift=ease(.08,.95,show),rise=1-lift;
   const nod=smallMotion?0:1.2*sin(t*3.7);
   visitor??={coat:guestCoat(),ear:guestEar(),fringe:guestFringe()};
   c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);
   c.scale(perch.size,perch.size);c.globalAlpha=ease(.015,.38,show);
-  spot(c,4,9,79,53,'#030311ed');
-  spot(c,0,16,57,17,'#03030afc');
+  spot(c,0,0,62,42,'#030311b0');
   c.save();
-  c.clip(new Path2D('M-72 -100H72V12 Q0 28 -72 12Z'));
-  c.translate(0,-12+rise*83+nod);if(!smallMotion)c.rotate(.045*sin(t*2.6)*lift);
+  c.clip(visitor.fringe.opening);
+  c.translate(0,5+rise*66+nod);if(!smallMotion)c.rotate(.045*sin(t*2.6)*lift);
   for(const side of [-1,1]){
     const near=1-side*turn*.26;
     c.save();c.translate(side*24-9*turn,-18);c.scale(side*near,near);
@@ -321,17 +328,17 @@ function tenant(c,t,m){
   // The far eye narrows and the ears behind the face drift the other way.
   for(const side of [-1,1]){
     const a=turn+side*.455,x=40*sin(a),z=cos(a);
-    c.save();c.translate(x,2+3*(1-z));c.scale(z,1);
+    c.save();c.translate(x,-7+3*(1-z));c.scale(z,1);
     spot(c,0,0,16,16,'#050410e6');
     spot(c,0,0,13,14,'#ffeaa339');
     oval(c,0,0,7.2,8.1,glow(c,-2,-3,11,'#ffffff','#fffbd2','#ffc970'));
     c.restore();
   }
-  c.save();c.translate(39*sin(turn),13);c.scale(cos(turn),1);
+  c.save();c.translate(39*sin(turn),4);c.scale(cos(turn),1);
   c.lineCap='round';line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);c.restore();
   c.restore();
 
-  c.drawImage(visitor.fringe,-60,0,120,40);
+  c.drawImage(visitor.fringe.img,-60,-40,120,80);
   c.restore();
 }
 function monster(c,t,m){
