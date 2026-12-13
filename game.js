@@ -79,11 +79,17 @@ function inside(path,x,y){
 const hit=sheet(1,1).getContext('2d');
 function part(x,y,local=tailLocal(x,y)){
   const dx=x-m.headX,dy=y-m.headY,cs=cos(m.tilt),sn=sin(m.tilt);
-  const a=dx*cs+dy*sn,b=dy*cs-dx*sn;
+  const squish=m.squish||0;
+  const a=(dx*cs+dy*sn)/(1+.028*squish),b=(dy*cs-dx*sn)/(1-.08*squish);
   if(b< -73&&b> -208&&abs(a)>64&&abs(a)<191&&abs(abs(a)-136)<(b+210)*.46+25)return 'ear';
   if(inside('head',a,b))return b>2&&abs(a)<54&&b<82?'nose':'head';
   if(y>466&&hypot((abs(x-364)-124)*.95,y-530)<69)return 'paw';
-  if(y>339&&hypot(abs(x-363)-148,y-411)<58)return 'paw';
+  if(y>339&&hypot(abs(x-363)-148,y-411)<58){
+    const {x0,y0,w,h,coverage}=pelt.head;
+    const i=Math.floor(a-x0),j=Math.floor(b-y0);
+    if(i>=0&&i<w&&j>=0&&j<h&&coverage[(j*w+i)*4+3]>=128)return 'head';
+    return 'paw';
+  }
   if(inside('body',x-363,y-435))return 'belly';
   const {u,v}=local;
   hit.lineWidth=24;

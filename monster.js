@@ -153,6 +153,11 @@ function makeCoat(name,x0,y0,w,h,len,density){
   if(ear)earNap(c,rand);
   if(pads)padFringe(c,pads,rand);
   pelt[name]={img,x0,y0,w,h,path};
+  if(head){
+    // Cache fur coverage beyond the outline for hits where the cheeks cover the arms.
+    mask.drawImage(img,x0,y0,w,h);
+    pelt.head.coverage=mask.getImageData(0,0,w,h).data;
+  }
 }
 function coats(){
   makeCoat('body',-199,-196,400,370,19,.43);
