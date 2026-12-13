@@ -5,8 +5,9 @@ let W,H,dpr,scale,ox,oy,mobile,night=false,mode='pet',time=0,previous=0;
 let speechUntil=9,lastContact=-10,nap=0,cuddle=0,wiggle=0,guest=0,belly=0,pat=0;
 let springs={},handX=0,handY=0,lookTime=-10,blink=3.6;
 const pointers=new Map(),wisps=[],sparks=[],meals=[];
-const m={headX:350,headY:267,soft:0,missing:0,fluff:0};
-let comfort=0,keyPetUntil=0,roundEyesUntil=0;
+const m={headX:350,headY:267,soft:0,missing:0,fluff:0,roundEyes:0};
+let comfort=0,keyPetUntil=0;
+let playStarted=null,lastPlay=-Infinity,roundEyesUntil=0;
 const notes=[
  ['再五分钟','在脑袋上慢慢顺毛。','他说再摸五分钟就好。两小时过去了，他还没开始计时。'],
  ['尾巴先答应了','揉揉三角耳朵。','问他高不高兴，他还在想。身后的尾巴已经摇倒了十七棵树。'],
@@ -154,7 +155,7 @@ function puff(x,y,n=1,kind='heart'){
 }
 function toggleSleep(value,secret=false){
   night=value;nap=0;
-  if(night)roundEyesUntil=0;
+  if(night){playStarted=null;roundEyesUntil=0;m.roundEyes=0}
   $('sleep').setAttribute('aria-pressed',night);
   $('sleep').setAttribute('aria-label',night?'叫醒':'哄睡');
   landscape();
@@ -172,6 +173,7 @@ $('sleep').onclick=()=>{enableSound();toggleSleep(!night)};
 $('feed').onclick=()=>{
   enableSound();if(night)toggleSleep(false);
   if(meals.length)return;
+  updateRoundEyes(performance.now(),false,true);
   meals.push({age:0});say('布丁！');tone(520,750);
 };
 $('sound').setAttribute('aria-pressed',sound);
@@ -221,6 +223,7 @@ function begin(e){
   pointers.set(e.pointerId,p);
   if(night&&zone==='nose'){toggleSleep(false);return}
   if(night)return;
+  updateRoundEyes(performance.now(),true);
   patSound(zone,x);
   if(zone==='belly'){
     discover(2);tapSpring('press',9);
@@ -271,7 +274,10 @@ function drag(e){
 function release(e){
   let p=pointers.get(e.pointerId);if(!p)return;
   p.released=true;pointers.delete(e.pointerId);
-  if(p.zone)tapSpring('bump',-p.force*6);
+  if(p.zone){
+    if(!night)updateRoundEyes(performance.now(),true);
+    tapSpring('bump',-p.force*6);
+  }
   screenCanvas.style.cursor='grab';
 }
 screenCanvas.onpointerdown=begin;screenCanvas.onpointermove=drag;
@@ -292,6 +298,25 @@ screenCanvas.onkeydown=e=>{
 function ease(a,b,x){
   const f=clamp((x-a)/(b-a));
   return f*f*(3-2*f);
+}
+// Use elapsed milliseconds so slow frames don't stretch the interaction windows.
+function updateRoundEyes(now,touching,feeding=false){
+  if(playStarted!==null){
+    const triggerAt=playStarted+30000;
+    // Check the deadline itself, even if the next frame arrives slightly late.
+    if(now>=triggerAt&&triggerAt-lastPlay<=2000){
+      roundEyesUntil=triggerAt+3000;
+      playStarted=null;
+    }else if(now-lastPlay>2000)playStarted=null;
+  }
+  if(now<roundEyesUntil){
+    if(touching)roundEyesUntil=now+3000;
+    return;
+  }
+  if(touching||feeding){
+    playStarted??=now;
+    lastPlay=now;
+  }
 }
 // Immediate reactions and gradually letting his guard down run on separate clocks.
 function mood(dt,n,speed,ear){
@@ -314,8 +339,6 @@ function mood(dt,n,speed,ear){
   const idle=time-lastContact;
   const longing=night||n||meals.length||keyboard?0:ease(3.6,5.8,idle)*ease(.16,.53,comfort);
   if(returning&&!night&&(n||keyboard)){
-    // Roll once when the hand returns, never per frame during a stroke.
-    if(Math.random()<.02)roundEyesUntil=time+2;
     // A brief nuzzle towards the returning hand, without moving the hit area far.
     const dir=keyboard?0:clamp((handX-350)/120,-1,1);
     tapSpring('nuzzleX',dir*225);
@@ -325,8 +348,10 @@ function mood(dt,n,speed,ear){
   }
   m.missing=clamp(spring('missing',longing,dt,30,11));
   m.cool=(1-m.soft)*(1-.62*m.missing)*(1-m.sleep);
-  const left=roundEyesUntil-time;
-  m.roundEyes=ease(0,.35,left)*(1-ease(1.8,2,left));
+  const now=performance.now();
+  if(!night)updateRoundEyes(now,n||keyboard);
+  // Linger for 0.2 seconds, then ease back over the remaining 2.8 seconds.
+  m.roundEyes=min(m.roundEyes+dt/.2,ease(0,2800,roundEyesUntil-now));
 }
 function animate(dt){
   let n=0,press=0,force=0,fast=0,ear=0,head=0,tail=0,dx=0,dy=0,tip=false,speed=0;
