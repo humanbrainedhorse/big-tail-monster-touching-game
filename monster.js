@@ -167,20 +167,20 @@ function layer(c,name,x=0,y=0,a=0,sx=1,sy=1){
   c.drawImage(p.img,p.x0,p.y0,p.w,p.h);c.restore();
 }
 function eye(c,m,side){
-  const {eyes,joy,lookX,lookY,sleep,laugh,missing}=m;
-  const cool=m.cool*(1-.75*m.boop);
-  const r=30+4*m.boop,open=clamp(eyes+.035*side*joy);
+  const {eyes,joy,lookX,lookY,sleep,laugh}=m;
+  const cool=1-m.roundEyes;
+  const r=30,open=clamp(eyes+.035*side*joy);
   c.translate(lookX*4,lookY*3-6*cool);
   if(open<=.22){
-    const curve=sleep>.48?22:-(22+9*laugh)*(1-cool);
+    const curve=sleep>.48?22:-(22+9*laugh)*(1-m.cool);
     const d=`M-23 4Q0 ${4+curve} 23 4`;
     line(c,d,'#12111a',10);line(c,d,sleep>.48?'#c3bcca':'#fff4dd',5);
     return;
   }
-  // A lowered upper lid hides the pupil until the monster relaxes.
-  c.rotate(side*(-.21*cool+.23*missing));
+  // Only the rare greeting lifts the upper lid and reveals the round pupil.
+  c.rotate(side*(-.21*cool+.23*m.missing));
   c.scale(1,(.025+.975*open)*(1-.26*cool));
-  const lid=-38+39*cool+18*missing;
+  const lid=-38+39*cool;
   c.beginPath();
   c.moveTo(-40,lid);c.quadraticCurveTo(0,lid-6,40,lid);
   c.lineTo(40,42);c.lineTo(-40,42);c.closePath();c.clip();
@@ -190,7 +190,7 @@ function eye(c,m,side){
   oval(c,0,1,r,r+1,wash(c,0,r,'#93572c','#f0ae51','#ffdf86'));
   c.globalAlpha=1;
   oval(c,lookX*4*cool,-2+cool*2,r*(.88-.47*cool),r*(.89-.17*cool),'#07070b');
-  const light=9-5*cool+missing;
+  const light=9-5*cool;
   oval(c,-8+cool*3,-10+18*cool,light,light+.3,'#fffef7');
   oval(c,9,3,4.2*(1-cool),4.2*(1-cool),'#fffef7');
   oval(c,2,20,8,2,'#ebac7477',-.15);

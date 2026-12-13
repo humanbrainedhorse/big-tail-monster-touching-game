@@ -6,7 +6,7 @@ let speechUntil=9,lastContact=-10,nap=0,cuddle=0,wiggle=0,guest=0,belly=0,pat=0;
 let springs={},handX=0,handY=0,lookTime=-10,blink=3.6;
 const pointers=new Map(),wisps=[],sparks=[],meals=[];
 const m={headX:350,headY:267,soft:0,missing:0,fluff:0};
-let comfort=0,keyPetUntil=0;
+let comfort=0,keyPetUntil=0,roundEyesUntil=0;
 const notes=[
  ['再五分钟','在脑袋上慢慢顺毛。','他说再摸五分钟就好。两小时过去了，他还没开始计时。'],
  ['尾巴先答应了','揉揉三角耳朵。','问他高不高兴，他还在想。身后的尾巴已经摇倒了十七棵树。'],
@@ -154,6 +154,7 @@ function puff(x,y,n=1,kind='heart'){
 }
 function toggleSleep(value,secret=false){
   night=value;nap=0;
+  if(night)roundEyesUntil=0;
   $('sleep').setAttribute('aria-pressed',night);
   $('sleep').setAttribute('aria-label',night?'叫醒':'哄睡');
   landscape();
@@ -313,6 +314,8 @@ function mood(dt,n,speed,ear){
   const idle=time-lastContact;
   const longing=night||n||meals.length||keyboard?0:ease(3.6,5.8,idle)*ease(.16,.53,comfort);
   if(returning&&!night&&(n||keyboard)){
+    // Roll once when the hand returns, never per frame during a stroke.
+    if(Math.random()<.02)roundEyesUntil=time+2;
     // A brief nuzzle towards the returning hand, without moving the hit area far.
     const dir=keyboard?0:clamp((handX-350)/120,-1,1);
     tapSpring('nuzzleX',dir*225);
@@ -322,6 +325,8 @@ function mood(dt,n,speed,ear){
   }
   m.missing=clamp(spring('missing',longing,dt,30,11));
   m.cool=(1-m.soft)*(1-.62*m.missing)*(1-m.sleep);
+  const left=roundEyesUntil-time;
+  m.roundEyes=ease(0,.35,left)*(1-ease(1.8,2,left));
 }
 function animate(dt){
   let n=0,press=0,force=0,fast=0,ear=0,head=0,tail=0,dx=0,dy=0,tip=false,speed=0;
@@ -390,7 +395,7 @@ function animate(dt){
   moveTail(dt,excite);
   if(time>blink+.24)blink=time+2.3+Math.random()*4;
   const shut=clamp(1-abs(time-blink-.12)/.115);
-  const bliss=m.joy*(.12+m.soft*.95*ease(.15,.91,sin(time*2.65)));
+  const bliss=m.joy*(.12+m.soft*.95*ease(.15,.91,sin(time*2.65)))*(1-m.roundEyes);
   m.eyes=clamp(1-max(shut,m.sleep*1.68,bliss,m.laugh,m.eat*1.5)+m.boop);
   const looking=time-lookTime<3;
   m.lookX=spring('eyeX',looking?clamp((handX-350)/190,-1,1):.23*sin(time),dt);
