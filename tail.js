@@ -6,7 +6,7 @@ const axis=656,tailBase=552,tailLength=548;
 const onTail=zone=>zone==='tail'||zone==='tip';
 // The root supplies the muscle stroke. The other joints retain momentum.
 const swing={recovery:1,flick:0,angle:1,velocity:0,depth:.08,lift:0,holding:false,side:1,
-  from:1,to:-.94,progress:0,stroke:0,petSide:0,petKind:'',beat:0,duration:1.88,rest:.12};
+  from:1,to:-.94,progress:0,stroke:0,petSide:0,petKind:'',crownPasses:0,beat:0,duration:1.88,rest:.12};
 const joints=[swing,...Array.from({length:5},()=>({angle:1,velocity:0,depth:.08,lift:0}))];
 // Camera above the hip, looking along -Z. Positive Z points towards the player.
 const camera={distance:1250,rise:174};
@@ -26,9 +26,12 @@ function gripTail(x,y,local){
 // hand. Average contacts so a two-handed rub has no arbitrary leading side.
 function tailCue(){
   let x=0,count=0,ear=false,belly=false,moving=false;
-  if(!night&&!smallMotion&&mode==='pet'){
+  const pet=!night&&!smallMotion&&mode==='pet';
+  let crown=time<keyPetUntil;
+  if(pet){
     for(const p of pointers.values()){
       if(!p.zone||onTail(p.zone))continue;
+      if(p.zone==='crown'){crown=true;continue}
       const head=p.zone==='head'||p.zone==='ear'||p.zone==='nose';
       x+=p.x-(head?m.headX:hip.x);
       count++;
@@ -36,6 +39,16 @@ function tailCue(){
       ear||=p.zone==='ear';
       belly||=p.zone==='belly';
     }
+  }
+  // Complete an out-and-back on a tap. Moving onto a different part
+  // takes priority, but crossing the crown never restarts the same sweep.
+  if(!pet||count)swing.crownPasses=0;
+  else if(crown)swing.crownPasses=2;
+  if(swing.crownPasses){
+    const changed=swing.petKind!=='crown';
+    swing.petSide=0;
+    swing.petKind='crown';
+    return changed;
   }
   // A dead band prevents head bobbing from repeatedly changing the cue.
   const side=abs(x)>count*(swing.petSide?34:54)?Math.sign(x):0;
@@ -59,7 +72,11 @@ function nextStroke(){
   let to=-flank*wide;
   let rest=.03+.75*max(0,sin(n*2.4))**2;
   let duration=1.92+.36*cos(1.79*n);
-  if(kind==='comb'){
+  if(kind==='crown'){
+    to=-flank;
+    duration=1.18+.25*abs(from);
+    rest=.09;
+  }else if(kind==='comb'){
     // Offer the near flank first, then leave time to catch it between sweeps.
     to=-flank;
     rest=.94;
@@ -97,7 +114,8 @@ function nextStroke(){
 function driveTail(dt,happy,narrow){
   const settle=max(m.sleep,m.missing*.81);
   const changed=tailCue();
-  const amplitude=swing.petKind==='comb' ? 1.23-.12*narrow+.06*happy :
+  const amplitude=swing.petKind==='crown' ? 1.26-.15*narrow :
+    swing.petKind==='comb' ? 1.23-.12*narrow+.06*happy :
     1.09-.18*narrow+(.24-.073*narrow)*happy;
   if(changed){
     // Redirect the current sweep without resetting joint velocities.
@@ -126,6 +144,7 @@ function driveTail(dt,happy,narrow){
     if(swing.progress>=1){
       swing.progress=0;
       swing.from=swing.to;
+      if(swing.crownPasses&&--swing.crownPasses===0)swing.petKind='';
       nextStroke();
     }
   }
@@ -181,7 +200,7 @@ function moveTail(dt,excitement){
       for(const joint of joints){joint.velocity*=.2;joint.lift*=.2}
     }
     swing.holding=true;
-    swing.petKind='';swing.petSide=0;
+    swing.petKind='';swing.petSide=0;swing.crownPasses=0;
   }else{
     goal=driveTail(dt,happy,narrow);
   }

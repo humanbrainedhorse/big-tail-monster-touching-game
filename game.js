@@ -62,9 +62,13 @@ function inside(path,x,y){
   return hit.isPointInPath(pelt[path].path,x,y);
 }
 const hit=sheet(1,1).getContext('2d');
-function part(x,y,local=tailLocal(x,y)){
+function part(x,y,local=tailLocal(x,y),rubbingCrown=false){
   const dx=x-m.headX,dy=y-m.headY,cs=cos(m.tilt),sn=sin(m.tilt);
   const a=dx*cs+dy*sn,b=dy*cs-dx*sn;
+  // The visible crown extends beyond the skin. Leave room for the head
+  // to dip and lean under a finger before handing the stroke to an ear or tail.
+  if(mode==='pet'&&abs(a)<(rubbingCrown?100:82)&&b<(rubbingCrown?-46:-62)&&
+     inside('head',a,b+(rubbingCrown?46:21)))return 'crown';
   if(b< -73&&b> -208&&abs(a)>64&&abs(a)<191&&abs(abs(a)-136)<(b+210)*.46+25)return 'ear';
   if(inside('head',a,b))return b>2&&abs(a)<54&&b<82?'nose':'head';
   if(y>466&&hypot((abs(x-364)-124)*.95,y-530)<69)return 'paw';
@@ -153,11 +157,11 @@ for(const dialog of document.querySelectorAll('dialog')){
   dialog.querySelector('button').onclick=()=>dialog.close();
   dialog.onclick=e=>{if(e.target===dialog&&!(e.clientX>dialog.offsetLeft&&e.clientX<dialog.offsetLeft+dialog.offsetWidth&&e.clientY>dialog.offsetTop&&e.clientY<dialog.offsetTop+dialog.offsetHeight))dialog.close()};
 }
-function locate(e){
+function locate(e,rubbingCrown=false){
   const x=(e.clientX-ox)/scale,y=(e.clientY-oy)/scale;
   handX=x;handY=y;lookTime=time;
   const local=tailLocal(x,y);
-  return {x,y,zone:part(x,y,local),local};
+  return {x,y,zone:part(x,y,local,rubbingCrown),local};
 }
 function pressure(e){
   if(e.pointerType!=='mouse'&&e.pressure>0&&e.pressure!==.5)return clamp(e.pressure,.05,1);
@@ -187,14 +191,16 @@ function begin(e){
     tone(460,620);tapSpring('arm',8);say('握爪！',1.8);
   }else{
     tone(230,315,.1);tapSpring('squish',6);
-    if(zone==='head'&&++pat%3===0)say(m.soft<.5?'……没躲。':'再五分钟……');
+    // A quick tap can start and end between two animation frames.
+    if(zone==='crown'&&!smallMotion)swing.crownPasses=2;
+    if((zone==='head'||zone==='crown')&&++pat%3===0)say(m.soft<.5?'……没躲。':'再五分钟……');
     if(onTail(zone))wiggle=.74;
   }
   puff(x,y-19,1,mode==='comb'||m.soft<.35?'shine':'heart');
 }
 function drag(e){
   const p=pointers.get(e.pointerId);
-  let {x,y,zone,local}=locate(e);
+  let {x,y,zone,local}=locate(e,p?.zone==='crown');
   if(!p){screenCanvas.style.cursor=zone?(mode==='comb'?'crosshair':'grab'):'default';return}
   const dx=x-p.x,dy=y-p.y,d=hypot(dx,dy),sec=clamp((e.timeStamp-p.last)/1000,.006,.11);
   if(d>1.3&&dx*p.dx+dy*p.dy<-.22*d*hypot(p.dx,p.dy))p.reversals++;
@@ -295,7 +301,7 @@ function animate(dt){
       if(mode==='comb'&&p.dist>18)cuddle+=dt*p.speed*2.4;
     }
     if(p.zone==='ear'){ear=p.x<m.headX?-1:1;discover(1)}
-    if(p.zone==='head'||p.zone==='nose'){
+    if(p.zone==='head'||p.zone==='crown'||p.zone==='nose'){
       head=p.force;if(p.dist>32||p.age>1)discover(0);
     }
     if(p.zone==='belly'){
