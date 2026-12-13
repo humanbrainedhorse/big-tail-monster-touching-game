@@ -180,6 +180,36 @@ function flexTail(h,happy,held){
   }
 }
 
+// Add a local bend after the main joints. A turn gathers the tip inward;
+// on a quiet flank the tip can give a second, independent little hook.
+const tipCurl={bend:0,velocity:0,at:-1,side:0,next:1.5};
+function flexTip(h,held){
+  const tip=tipCurl;
+  if(held.length){
+    // Keep the shape that was grabbed, without pulling against the finger.
+    tip.velocity=0;
+    tip.side=0;
+    tip.next=time+1.1;
+    return;
+  }
+  const awake=!smallMotion&&!night&&mode==='pet';
+  const resting=swing.rest>.12||m.missing>.6;
+  if(awake&&resting&&time>=tip.next&&abs(swing.angle)>.68&&abs(swing.velocity)<.48){
+    tip.at=time;
+    tip.side=Math.sign(swing.angle);
+    tip.next=time+4.6+1.4*sin(2.3*swing.stroke);
+  }
+  const age=time-tip.at;
+  const hook=tip.side*ease(.06,.23,age)*(1-ease(.26,.69,age));
+  const t=swing.progress;
+  const tuck=swing.to*ease(.59,.86,t)*(1-ease(.89,1,t));
+  const goal=awake ? -(.34*tuck+.48*hook)*(1-m.sleep) : 0;
+  // Gather quickly but let the weight of the fur slow the release.
+  const frequency=abs(goal)>abs(tip.bend) ? 20 : 11;
+  tip.velocity+=h*frequency*((goal-tip.bend)*frequency-1.48*tip.velocity);
+  tip.bend+=h*tip.velocity;
+}
+
 function moveTail(dt,excitement){
   const happy=clamp(spring('tailJoy',excitement,dt,48,12));
   const narrow=narrowView();
@@ -217,6 +247,7 @@ function moveTail(dt,excitement){
     swing.lift+=((pitch-swing.depth)*126-swing.lift*18)*h;
     swing.depth+=h*swing.lift;
     flexTail(h,happy,held);
+    flexTip(h,held);
   }
   poseTail(held,dt);
 }
@@ -252,7 +283,8 @@ function poseTail(held,dt){
     const angle=p.angle+(q.angle-p.angle)*t,trail=angle-swing.angle;
     // Gravity lets the extended end sag slightly as the base lifts.
     const sag=.105*sin(angle);
-    const yaw=swing.angle+.69*Math.tanh(trail/.69)-(curl-sag)*s*s;
+    const bend=tipCurl.bend*ease(.57,.98,s);
+    const yaw=swing.angle+.69*Math.tanh(trail/.69)-(curl-sag)*s*s+bend;
     const pitch=p.depth+(q.depth-p.depth)*t+arc*(s-.5);
     a.tx=sin(yaw)*cos(pitch);
     a.ty=-cos(yaw)*cos(pitch);
