@@ -124,16 +124,16 @@ function tone(f,end,vol=.14,duration=.24,delay=0){
 function patSound(zone,x){
   if(!sound||!noise)return;
   const t=audio.currentTime;
-  if(t-lastPat<.04&&zone!=='belly')return;
+  if(t-lastPat<.12&&zone!=='belly')return;
   lastPat=t;
   const nose=zone==='nose',belly=zone==='belly';
-  const duration=nose?.09:zone==='paw'||belly?.14:.23;
+  const duration=nose||belly?.26:.4;
   const src=audio.createBufferSource(),filter=audio.createBiquadFilter(),amp=audio.createGain();
   src.buffer=noise;
-  filter.frequency.value=(nose?420:zone==='ear'?1350:zone==='paw'||belly?480:820)*(.9+Math.random()*.2);
-  filter.Q.value=nose?8:0;
+  filter.frequency.value=(nose?360:zone==='ear'?780:zone==='paw'||belly?430:620)*(.92+Math.random()*.16);
+  filter.Q.value=-3;
   amp.gain.setValueAtTime(0,t);
-  amp.gain.linearRampToValueAtTime(nose?.32:.39,t+.014);
+  amp.gain.linearRampToValueAtTime(.11,t+duration*.18);
   amp.gain.exponentialRampToValueAtTime(.0001,t+duration);
   src.connect(filter).connect(amp).connect(master);
   src.start(t,Math.random()*2,duration);
@@ -144,9 +144,9 @@ function patSound(zone,x){
     const wave=audio.createOscillator(),gain=audio.createGain();
     wave.frequency.value=f*ratio;
     gain.gain.setValueAtTime(0,t);
-    gain.gain.linearRampToValueAtTime(ratio===1?.085:.032,t+.007);
-    gain.gain.exponentialRampToValueAtTime(.0001,t+.31/ratio);
-    wave.connect(gain).connect(master);wave.start(t);wave.stop(t+.31);
+    gain.gain.linearRampToValueAtTime(ratio===1?.024:.005,t+.028);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.38/ratio);
+    wave.connect(gain).connect(master);wave.start(t);wave.stop(t+.38);
   }
 }
 function puff(x,y,n=1,kind='heart'){
@@ -397,10 +397,10 @@ function animate(dt){
   m.lookY=spring('eyeY',looking?clamp((handY-262)/130,-1,1):-m.missing,dt);
   if(audio&&hum&&sound){
     const t=audio.currentTime;
-    hum.gain.setTargetAtTime((night?.22:m.joy*.26)*(.63+.33*sin(time*3.6)+.12*sin(time*139)),t,.025);
+    hum.gain.setTargetAtTime((night?.085:m.joy*.09)*(.65+.3*sin(time*3.6)),t,.12);
     const comb=mode==='comb';
-    brush.frequency.setTargetAtTime((comb?1050:580)+speed*740,t,.05);
-    air.gain.setTargetAtTime(Math.sqrt(speed)*(comb?.21:.17)*(night?.4:1),t,.055);
+    brush.frequency.setTargetAtTime((comb?760:480)+speed*420,t,.08);
+    air.gain.setTargetAtTime(Math.sqrt(speed)*(comb?.09:.07)*(night?.4:1),t,.09);
   }
   if(time>speechUntil)$('talk').classList.add('hide');
 }
