@@ -14,7 +14,7 @@ const notes=[
  ['神尾腹部琴','试着轻点肚皮的不同位置。','高音区在右边。低音区在左边。按久了，整架琴会笑成一滩。'],
  ['抗挠痒能力极差','在身上快速来回搓搓。','四条腿一起缩起来了。我数到三就停。他说，从负一百开始数吧。'],
  ['平手邸','给大尾巴多梳几下。','尾巴里住着一位远古邪神。每月房租是一颗漂亮的小石头。我交过了。'],
- ['祖传的哄睡办法','在大尾巴最上面，轻轻揉一会儿。','神尾妈妈刚示范了一遍，父子俩就都睡着了。建议谨慎使用。'],
+ ['祖传的哄睡办法','轻轻按住尾巴末端，或在那里慢慢画小圈，看看它会不会打哈欠。','神尾妈妈刚示范了一遍，父子俩就都睡着了。建议谨慎使用。'],
  ['一口的大小','请他吃布丁。','他坚持把最后一口留给我。可惜神尾怪吃布丁，只有一口。'],
  ['抱个满怀','两根手指一起贴住他，或按住肚皮不动。','被抱住时，两只耳朵都会变得特别软。这项实验，我打算每天重复。'],
  ['猛兽的眼神','顺着毛慢慢揉一会儿，再停下来看看他。','他压低脑袋，眯起眼睛，问我怕不怕。我把手拿开。他悄悄把脑袋往前送了送。']
@@ -77,10 +77,14 @@ function inside(path,x,y){
   return hit.isPointInPath(pelt[path].path,x,y);
 }
 const hit=sheet(1,1).getContext('2d');
-function part(x,y,local=tailLocal(x,y)){
+function part(x,y,local=tailLocal(x,y),rubbingCrown=false){
   const dx=x-m.headX,dy=y-m.headY,cs=cos(m.tilt),sn=sin(m.tilt);
   const squish=m.squish||0;
   const a=(dx*cs+dy*sn)/(1+.028*squish),b=(dy*cs-dx*sn)/(1-.08*squish);
+  // The visible crown extends beyond the skin. Leave room for the head
+  // to dip and lean under a finger before handing the stroke to an ear or tail.
+  if(mode==='pet'&&abs(a)<(rubbingCrown?100:82)&&b<(rubbingCrown?-46:-62)&&
+     inside('head',a,b+(rubbingCrown?46:21)))return 'crown';
   if(b< -73&&b> -208&&abs(a)>64&&abs(a)<191&&abs(abs(a)-136)<(b+210)*.46+25)return 'ear';
   if(inside('head',a,b))return b>2&&abs(a)<54&&b<82?'nose':'head';
   if(y>466&&hypot((abs(x-364)-124)*.95,y-530)<69)return 'paw';
@@ -92,8 +96,10 @@ function part(x,y,local=tailLocal(x,y)){
   }
   if(inside('body',x-363,y-435))return 'belly';
   const {u,v}=local;
+  const zone=v<tailBase-tailLength*.5?'tip':'tail';
+  if(plume)return touchesPlume(x,y) ? zone : '';
   hit.lineWidth=24;
-  if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return v<152?'tip':'tail';
+  if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return zone;
   return '';
 }
 let sound=recall('sound',true),audio,master,hum,air,noise,brush;
@@ -169,6 +175,10 @@ function toggleSleep(value,secret=false){
   patSound('head');
 }
 function choose(tool){
+  if(mode!==tool){
+    nap=0;
+    for(const p of pointers.values())p.tipStart=null;
+  }
   mode=tool;
   for(let k of ['pet','comb'])$(k).setAttribute('aria-pressed',k===mode);
   say(mode==='comb'?'先梳大尾巴！':m.soft<.5?'……就一下。':'再摸五分钟嘛');
@@ -208,15 +218,39 @@ for(const dialog of document.querySelectorAll('dialog')){
   dialog.querySelector('button').onclick=()=>dialog.close();
   dialog.onclick=e=>{if(e.target===dialog&&!(e.clientX>dialog.offsetLeft&&e.clientX<dialog.offsetLeft+dialog.offsetWidth&&e.clientY>dialog.offsetTop&&e.clientY<dialog.offsetTop+dialog.offsetHeight))dialog.close()};
 }
-function locate(e){
+function locate(e,rubbingCrown=false){
   const x=(e.clientX-ox)/scale,y=(e.clientY-oy)/scale;
   handX=x;handY=y;lookTime=time;
   const local=tailLocal(x,y);
-  return {x,y,zone:part(x,y,local),local};
+  return {x,y,zone:part(x,y,local,rubbingCrown),local};
 }
 function pressure(e){
   if(e.pointerType!=='mouse'&&e.pressure>0&&e.pressure!==.5)return clamp(e.pressure,.05,1);
   return null;
+}
+// Track deliberate travel in game coordinates, independent of event rate.
+// Keep the direction until it turns back, so circles count as well as strokes.
+function trackRub(p,x,y,zone,now){
+  if(!zone||onTail(zone)||mode!=='pet'||night||smallMotion){
+    p.rub=null;
+    return;
+  }
+  const r=p.rub;
+  if(!r||now-r.last>480){
+    p.rub={x,y,start:now,last:now,dx:0,dy:0,turns:0,ready:false};
+    return;
+  }
+  const dx=x-r.x,dy=y-r.y;
+  if(hypot(dx,dy)<6)return;
+  if(dx*r.dx+dy*r.dy<=0){
+    if(r.dx||r.dy)r.turns++;
+    r.dx=dx;r.dy=dy;
+  }
+  r.x=x;r.y=y;r.last=now;
+  if(r.turns>=2&&now-r.start>=3000){
+    r.ready=true;
+    swing.widePasses=2;
+  }
 }
 function begin(e){
   if(e.button!==0)return;
@@ -226,11 +260,14 @@ function begin(e){
   const p={x,y,zone,age:0,dx:0,dy:0,dist:0,speed:0,force:.2,last:e.timeStamp,pressure:pressure(e),
     size:clamp((max(e.width,e.height)-4)/32),reversals:0};
   if(onTail(zone))p.grip=gripTail(x,y,local);
+  if(zone==='tip'&&mode==='pet')p.tipStart={x,y};
+  trackRub(p,x,y,zone,e.timeStamp);
   pointers.set(e.pointerId,p);
   if(night&&zone==='nose'){toggleSleep(false);return}
   if(night)return;
   updateRoundEyes(performance.now(),true);
   patSound(zone,x);
+  if(mode==='pet'&&!smallMotion&&!onTail(zone))noticePet();
   if(zone==='belly'){
     discover(2);tapSpring('press',9);
     if(++belly%3===0)say('咕噜噜……');
@@ -243,28 +280,40 @@ function begin(e){
     tapSpring('arm',8);say('握爪！',1.8);
   }else{
     tapSpring('squish',6);
-    if(zone==='head'&&++pat%3===0)say(m.soft<.5?'……没躲。':'再五分钟……');
+    // A quick tap can start and end between two animation frames.
+    if(zone==='crown'&&!smallMotion)swing.widePasses=2;
+    if((zone==='head'||zone==='crown')&&++pat%3===0)say(m.soft<.5?'……没躲。':'再五分钟……');
     if(onTail(zone))wiggle=.74;
   }
   puff(x,y-19,1,mode==='comb'||m.soft<.35?'shine':'heart');
 }
 function drag(e){
   const p=pointers.get(e.pointerId);
-  let {x,y,zone,local}=locate(e);
+  let {x,y,zone,local}=locate(e,p?.zone==='crown');
   if(!p){screenCanvas.style.cursor=zone?(mode==='comb'?'crosshair':'grab'):'default';return}
   const dx=x-p.x,dy=y-p.y,d=hypot(dx,dy),sec=clamp((e.timeStamp-p.last)/1000,.006,.11);
   if(d>1.3&&dx*p.dx+dy*p.dy<-.22*d*hypot(p.dx,p.dy))p.reversals++;
   const speed=clamp(d/sec/990);
   // A sweep can carry the held section behind the head. Keep the grip on
   // that arc, but let a stroke towards the body transfer to the face or paws.
+  const hitTip=zone==='tip';
   const obscured=zone&&!onTail(zone);
-  if(p.grip&&mode==='pet'&&!onTail(zone)&&abs(radiusAt(x,y)-p.grip.radius)<100){
-    if(!zone||abs(bearing(x,y)-p.grip.bearing)>.2)zone=p.zone;
+  if(p.grip&&mode==='pet'&&!onTail(zone)){
+    const radial=abs(radiusAt(x,y)-p.grip.radius);
+    if(radial<34||(radial<100&&(!zone||abs(bearing(x,y)-p.grip.bearing)>.2)))zone=p.zone;
+  }
+  // A grip may keep its old zone even outside the silhouette. Re-anchor
+  // from the actual hit, including when a circle returns to the same tuft.
+  if(mode==='pet'&&p.tipStart&&hypot(x-p.tipStart.x,y-p.tipStart.y)<=clamp(60/scale,60,130)){
+    zone='tip';
+  }else{
+    p.tipStart=mode==='pet'&&hitTip?{x,y}:null;
   }
   if(onTail(zone)){
     if(!p.grip)p.grip=gripTail(x,y,local);
     p.grip.row=local.v-clamp(local.v-p.grip.row,-64,64);
   }else p.grip=null;
+  trackRub(p,x,y,zone,e.timeStamp);
   if(zone&&d>0){
     p.dist+=d;
     if(!(p.grip&&obscured)&&p.dist>(p.trail||0)+5){
@@ -279,6 +328,7 @@ function drag(e){
 }
 function release(e){
   let p=pointers.get(e.pointerId);if(!p)return;
+  if(p.tipStart)nap=0;
   p.released=true;pointers.delete(e.pointerId);
   if(p.zone){
     if(!night)updateRoundEyes(performance.now(),true);
@@ -359,8 +409,8 @@ function mood(dt,n,speed,ear){
   // Linger for 0.2 seconds, then ease back over the remaining 2.8 seconds.
   m.roundEyes=min(m.roundEyes+dt/.2,ease(0,2800,roundEyesUntil-now));
 }
-function animate(dt){
-  let n=0,press=0,force=0,fast=0,ear=0,head=0,tail=0,dx=0,dy=0,tip=false,speed=0;
+function animate(dt,elapsed=dt){
+  let n=0,press=0,force=0,fast=0,ear=0,head=0,tail=0,dx=0,dy=0,tip=false,rouse=false,speed=0;
   for(const p of pointers.values()){
     if(!p.zone)continue;
     p.age+=dt;n++;
@@ -369,14 +419,23 @@ function animate(dt){
     p.force+=(strength-p.force)*(1-exp(-20*dt));
     force=max(force,p.force);speed=max(speed,p.speed);
     dx+=clamp(p.dx*.075,-1,1);dy+=clamp(p.dy*.075,-1,1);
-    if(p.reversals>=2&&p.speed>.34&&mode==='pet'&&!night)fast=max(fast,p.speed);
-    if(p.zone==='tip'&&p.speed<.42&&mode==='pet'&&part(p.x,p.y)==='tip')tip=true;
+    if(!p.tipStart&&p.reversals>=2&&p.speed>.34&&mode==='pet'&&!night)fast=max(fast,p.speed);
+    if(mode==='pet'&&onTail(p.zone)){
+      // Ignore individual speed spikes and brief slips across the midpoint.
+      const rough=p.speed>.52;
+      p.rush=clamp((p.rush||0)+(rough?dt:-2*dt),0,.22);
+      p.slip=p.tipStart?0:(p.slip||0)+elapsed;
+      if(p.tipStart||(nap>0&&p.slip<.22)){
+        if(p.rush>.14)rouse=true;
+        else tip=true;
+      }
+    }
     if(p.zone==='tail'||p.zone==='tip'){
       tail=p.force;
       if(mode==='comb'&&p.dist>18)cuddle+=dt*p.speed*2.4;
     }
     if(p.zone==='ear'){ear=p.x<m.headX?-1:1;discover(1)}
-    if(p.zone==='head'||p.zone==='nose'){
+    if(p.zone==='head'||p.zone==='crown'||p.zone==='nose'){
       head=p.force;if(p.dist>32||p.age>1)discover(0);
     }
     if(p.zone==='belly'){
@@ -390,9 +449,12 @@ function animate(dt){
   if(n>1){discover(7);press=max(.6,press)}
   if(night)fast=0;
   if(fast&&m.laugh<.18){patSound('paw');say('嘿嘿，好痒！',2);discover(3)}
-  if(tip&&!night){
-    nap+=dt;if(nap>1.65){discover(5);toggleSleep(true,true)}
-  }else nap=max(0,nap-dt*.88);
+  if(rouse&&night)toggleSleep(false);
+  if(tip&&!rouse&&!night&&n===1){
+    // Keep the hold close to three real seconds even on slower displays.
+    nap+=elapsed;
+    if(nap>=3-1e-6){discover(5);toggleSleep(true,true)}
+  }else nap=0;
   if(meals.length){
     const food=meals[0];food.age+=dt;
     if(food.age>.73&&!food.gone){
@@ -403,7 +465,11 @@ function animate(dt){
   }
   guest=max(0,guest-dt);wiggle=max(0,wiggle-dt);
   m.guest=clamp(spring('guest',guest>0?1:0,dt));
-  m.sleep=clamp(spring('sleep',night?1:nap*.38,dt,24,9));
+  // Give each cue time to read before the next one starts.
+  m.droop=clamp(spring('droop',night?1:ease(.26,.7,nap),dt,175,21));
+  const yawn=ease(1.67,2.15,nap)*(1-ease(2.32,2.82,nap));
+  m.yawn=clamp(spring('yawn',yawn,dt,215,24));
+  m.sleep=clamp(spring('sleep',night?1:.86*ease(.6,2.9,nap),dt,42,12));
   mood(dt,n,speed,ear);
   m.laugh=clamp(spring('laugh',fast?1:0,dt,87,12));
   m.press=clamp(spring('press',press*1.45,dt,168,14),0,1.3);
@@ -420,14 +486,16 @@ function animate(dt){
   m.tilt=spring('tilt',ear*.145+dx*.065+.088*m.sleep-.095*m.missing,dt)+.027*sin(time*1.55)+.04*m.laugh*sin(time*17);
   m.headX=350+m.lean*1.4+m.sleep*9+spring('nuzzleX',0,dt,54,12);
   m.headY=262-202*m.breath+12*m.squish+dy*4+23*m.sleep+6*m.press+5*m.laugh*sin(time*19)
-    +8*m.cool+12*m.missing+spring('nuzzleY',0,dt,54,12);
+    +8*m.cool+12*m.missing-(smallMotion?0:9*m.yawn)+spring('nuzzleY',0,dt,54,12);
   m.fluff=spring('fluff',tail*.043+min(.04,cuddle*.06)+.03*m.guest,dt,64,10);
   const excite=clamp(wiggle+.5*m.joy+.52*m.laugh+abs(ear));
   moveTail(dt,excite);
   if(time>blink+.24)blink=time+2.3+Math.random()*4;
   const shut=clamp(1-abs(time-blink-.12)/.115);
   const bliss=m.joy*(.12+m.soft*.95*ease(.15,.91,sin(time*2.65)))*(1-m.roundEyes);
-  m.eyes=clamp(1-max(shut,m.sleep*1.68,bliss,m.laugh,m.eat*1.5)+m.boop);
+  const slowBlink=.73*ease(.73,1.06,nap)*(1-ease(1.09,1.46,nap));
+  const squeeze=ease(.04,.42,m.yawn);
+  m.eyes=clamp(1-max(shut,slowBlink,m.sleep*1.52,squeeze,bliss,m.laugh,m.eat*1.5)+m.boop);
   const looking=time-lookTime<3;
   m.lookX=spring('eyeX',looking?clamp((handX-350)/190,-1,1):.23*sin(time),dt);
   m.lookY=spring('eyeY',looking?clamp((handY-262)/130,-1,1):-m.missing,dt);
@@ -502,6 +570,19 @@ function extras(dt){
     else{c.scale(r,r);line(c,'M0 1C-2 -.45 -.6 -1.47 0 -.53C.63 -1.47 1.9 -.45 0 1','#ff9395')}
     c.restore();
   }
+  // Signal a successful hold before the first slow blink.
+  if(!night&&nap>.18){
+    c.save();
+    c.font='bold 30px sans-serif';c.fillStyle='#fff6dd';
+    c.lineWidth=4;c.lineJoin='round';c.strokeStyle='#36344d';
+    for(let i=0;i<3;i++){
+      const f=clamp((nap-.18-i*.79)/1.24);
+      const x=m.headX-96-46*f,y=m.headY-46-88*f;
+      c.globalAlpha=ease(0,.15,f)*(1-ease(.68,1,f));
+      c.strokeText('z',x,y);c.fillText('z',x,y);
+    }
+    c.restore();
+  }
   if(night){
     c.save();c.fillStyle='#fffde9';c.font='bold 34px sans-serif';
     for(let j=0;j<3;j++){
@@ -519,9 +600,9 @@ function extras(dt){
   }
 }
 function frame(now){
-  const dt=min(.045,(now-previous)*.001);previous=now;
+  const elapsed=min(.15,(now-previous)*.001),dt=min(.045,elapsed);previous=now;
   if(!document.querySelector('dialog[open]')){
-    time+=dt;animate(dt);
+    time+=dt;animate(dt,elapsed);
     c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
     c.save();c.translate(ox,oy);c.scale(scale,scale);
     monster(c,time,m);touchFX(dt);extras(dt);c.restore();

@@ -161,7 +161,7 @@ function makeCoat(name,x0,y0,w,h,len,density){
 }
 function coats(){
   makeCoat('body',-199,-196,400,370,19,.43);
-  makeCoat('tail',352,-66,608,684,48,.32);
+  prepareTail();
   makeCoat('ear',-80,-147,173,200,16,.48);
   makeCoat('head',-224,-178,448,354,23,.47);
   makeCoat('arm',-66,-87,132,167,13,.46);
@@ -177,9 +177,10 @@ function eye(c,m,side){
   const r=30,open=clamp(eyes+.035*side*joy);
   c.translate(lookX*4,lookY*3-6*cool);
   if(open<=.22){
-    const curve=sleep>.48?22:-(22+9*laugh)*(1-m.cool);
+    const drowsy=sleep>.48||m.yawn>.15;
+    const curve=drowsy?22:-(22+9*laugh)*(1-m.cool);
     const d=`M-23 4Q0 ${4+curve} 23 4`;
-    line(c,d,'#12111a',10);line(c,d,sleep>.48?'#c3bcca':'#fff4dd',5);
+    line(c,d,'#12111a',10);line(c,d,drowsy?'#c3bcca':'#fff4dd',5);
     return;
   }
   // Only the rare greeting lifts the upper lid and reveals the round pupil.
@@ -216,6 +217,14 @@ function face(c,t,m){
   }
   c.save();c.translate(lookX*4,lookY*4+37);
   let size=clamp(.3+.24*joy+.63*laugh+eat*.72-.4*sleep-.22*press);
+  const opening=ease(.01,.18,m.yawn);
+  if(opening>0){
+    c.globalAlpha=opening;
+    const open=m.yawn;
+    oval(c,0,15+3*open,8+9*open,6+17*open,'#fff1df');
+    oval(c,0,15+3*open,6+8*open,4+16*open,wash(c,0,40,'#080813','#392338'));
+  }
+  c.globalAlpha=1-opening;
   if(m.boop>.35||sleep>.64){
     oval(c,0,16,7+m.boop*3,7+m.boop*7+sin(t*2)*2,'#0e0a12');
     oval(c,0,19,4,3,'#c4787a');
@@ -231,17 +240,129 @@ function face(c,t,m){
   }
   c.restore();
 }
-// A tiny tenant peeks out of the coat.
-function tenant(c,t,m){
-  const perch=tailPoint(656,156-57*m.guest);
-  c.save();c.translate(perch.x,perch.y);c.rotate(perch.angle*.54);c.scale(m.guest,m.guest);
-  spot(c,0,5,76,44,'#050412dd');
-  line(c,'M-37 1 Q-45 -18 -40 -54 Q-30 -46 -16 -39 Q3 -45 20 -37 Q36 -42 37 -49 Q45 -29 38 -14 Q51 0 39 11 Q0 29 -37 1','#10101c');
-  for(let s of [-1,1]){
-    oval(c,s*17,-12,6,8,'#ffffdf');oval(c,s*27,11,10,7,'#14121d');
+// Short velvet on a rounded surface. Cache the lit coat, including the
+// grazing hairs, so combing does not redraw thousands of strands per frame.
+function guestCoat(){
+  const img=sheet(384,312),g=img.getContext('2d'),rand=random(912);
+  g.scale(4,4);g.translate(48,39);
+  oval(g,0,0,40,31,glow(g,-11,-18,46,'#393b46','#15161e','#04050a'));
+  for(let i=0;i<11500;i++){
+    const a=rand()*tau,r=sqrt(rand()),u=r*cos(a),v=r*sin(a);
+    const x=40*u,y=31*v,z=sqrt(1-r*r);
+    // A cool key light high on the left and a soft bounce on the right.
+    const light=max(0,-.45*u-.82*v+.33*z);
+    const rim=pow(1-z,2)*(.8-.38*v+.21*u);
+    const value=4+37*light**2+42*rim+10*max(0,u)**3+12*(rand()+rand()-1);
+    const flow=Math.atan2(v+.3,u)+.21*sin(x*.31+y*.22)+(rand()-.5)*.84;
+    const len=(1.6+3.9*r)*(.48+.65*rand());
+    const dx=len*cos(flow),dy=len*sin(flow),w=.13+.53*rand();
+    const nx=w*dy/len,ny=-w*dx/len;
+    g.fillStyle=`rgb(${value},${value+1},${value+4+value*.11})`;
+    g.beginPath();g.moveTo(x,y);
+    g.quadraticCurveTo(x+dx*.42-nx,y+dy*.42-ny,x+dx,y+dy);
+    g.quadraticCurveTo(x+dx*.42+nx,y+dy*.42+ny,x,y);g.fill();
   }
-  line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);
+  return img;
+}
+
+function guestEar(){
+  const ear=sheet(160,184),g=ear.getContext('2d'),rand=random(321);
+  g.scale(4,4);g.translate(18,31);
+  const outer=new Path2D('M-16 2 Q-7 -12 13 -25 Q18 -28 17 -9 Q17 3 12 13Z');
+  line(g,outer,wash(g,-26,36,'#323441','#151620','#05060b'));
+  line(g,'M-7 -3 Q1 -10 12 -19 Q14 -7 9 3Z',glow(g,4,-5,14,'#6f5565','#3b2f43','#100f1b'));
+  for(let i=0;i<1600;i++){
+    const x=rand()*34-16,y=rand()*32-25;
+    if(!g.isPointInPath(outer,(x+18)*4,(y+31)*4))continue;
+    const v=clamp(13-y*1.32+rand()*38-22,3,74);
+    const dx=(12-x)*.2+rand()*2-1,dy=-1-rand()*4;
+    g.fillStyle=`rgba(${v},${v+1},${v+7},.52)`;
+    g.beginPath();g.moveTo(x-.42,y);g.lineTo(x+dx,y+dy);g.lineTo(x+.42,y);g.fill();
+  }
+  return ear;
+}
+
+// Cut the parting into the guest's silhouette. The strands showing through
+// are the moving tail itself, so they share its lighting and colour.
+function guestMask(){
+  const mask=sheet(480,400),g=mask.getContext('2d'),rand=random(324);
+  const edge=x=>22-32*(x/46)**4+1.1*sin(x*.29)+.7*sin(x*.54);
+  const pixels=g.createImageData(mask.width,mask.height);
+  for(let i=0;i<mask.width;i++){
+    const x=i/4-60,y=edge(x);
+    // Widen the vertical transition where the parting climbs the cheeks.
+    const fade=6*hypot(1,128*x**3/46**4);
+    for(let j=0;j<mask.height;j++){
+      pixels.data[4*(j*mask.width+i)+3]=255*ease(-fade,fade,y+60-j/4);
+    }
+  }
+  g.putImageData(pixels,0,0);
+  g.scale(4,4);g.translate(60,60);
+  // Interleave short cheek fluff and longer, gently curved tufts of tail.
+  for(let i=0;i<1200;i++){
+    const x=100*rand()-50,y=edge(x),tail=i%3!==0;
+    const sign=tail?-1:1,root=y-sign*(2+rand()*5);
+    // Shorten the tufts near the eyes and sweep the sides around the face.
+    const length=sign*(5+rand()*(tail?9:4))/(1+(x/40)**4);
+    const dx=sign*(x*.05+2*sin(x*.26)+rand()*3-1.5);
+    const w=.18+rand()*.68;
+    g.globalCompositeOperation=tail?'destination-out':'source-over';
+    g.globalAlpha=(tail?.22:.12)+rand()*.43;
+    g.beginPath();g.moveTo(x-w,root);
+    g.quadraticCurveTo(x+dx*.3-w,root+length*.57,x+dx,root+length);
+    g.quadraticCurveTo(x+dx*.3+w,root+length*.57,x+w,root);g.fill();
+  }
+  // Keep the face clear even at the furthest turn.
+  g.globalCompositeOperation='source-over';g.globalAlpha=1;
+  g.scale(1,.45);
+  oval(g,0,-6,40,40,glow(g,0,-6,40,'#000','#000','#000','#0000'));
+  return mask;
+}
+
+// The little visitor comes up through a parting in the tail. The front
+// edge of that parting stays put while the head rises behind it.
+let visitor;
+function tenant(ctx,t,m){
+  const show=m.guest,perch=tailPoint(axis,156-57*show);
+  const turn=-.25*clamp((perch.x-hip.x)/350,-1,1)+(smallMotion?0:.06*sin(t*2.4));
+  const lift=ease(.08,.95,show),rise=1-lift;
+  const nod=smallMotion?0:1.2*sin(t*3.7);
+  visitor??={coat:guestCoat(),ear:guestEar(),mask:guestMask(),layer:sheet(480,400)};
+  const c=visitor.layer.getContext('2d');
+  c.setTransform(4,0,0,4,240,240);
+  c.clearRect(-60,-60,120,100);
+  c.save();
+  c.translate(0,5+rise*66+nod);if(!smallMotion)c.rotate(.045*sin(t*2.6)*lift);
+  for(const side of [-1,1]){
+    const near=1-side*turn*.26;
+    c.save();c.translate(side*24-9*turn,-18);c.scale(side*near,near);
+    c.drawImage(visitor.ear,-18,-31,40,46);c.restore();
+  }
+  c.drawImage(visitor.coat,-48,-39,96,78);
+
+  // Project both luminous eyes and the mouth around the same ellipsoid.
+  // The far eye narrows and the ears behind the face drift the other way.
+  for(const side of [-1,1]){
+    const a=turn+side*.455,x=40*sin(a),z=cos(a);
+    c.save();c.translate(x,-7+3*(1-z));c.scale(.83*z,.83);
+    spot(c,0,0,16,16,'#050410e6');
+    spot(c,0,0,13,14,'#ffeaa339');
+    oval(c,0,0,7.2,8.1,glow(c,-2,-3,11,'#ffffff','#fffbd2','#ffc970'));
+    c.restore();
+  }
+  c.save();c.translate(39*sin(turn),4);c.scale(cos(turn),1);
+  c.lineCap='round';line(c,'M-5 0Q-2 4 5 0','#fff7cb',2.3);c.restore();
   c.restore();
+
+  c.globalCompositeOperation='destination-in';
+  c.drawImage(visitor.mask,-60,-60,120,100);
+  c.globalCompositeOperation='source-over';
+
+  ctx.save();ctx.translate(perch.x,perch.y);ctx.rotate(perch.angle*.54);
+  ctx.scale(perch.size,perch.size);ctx.globalAlpha=ease(.015,.38,show);
+  spot(ctx,0,0,62,42,'#030311b0');
+  ctx.drawImage(visitor.layer,-60,-60,120,100);
+  ctx.restore();
 }
 function monster(c,t,m){
   const {joy,laugh,sleep,press,lean,breath,arm,headX,headY,tilt,bump,ear}=m;
@@ -258,7 +379,8 @@ function monster(c,t,m){
   }
   c.save();c.translate(headX,headY);c.rotate(tilt);c.scale(1+.028*m.squish,1-.08*m.squish);
   for(let s of [-1,1]){
-    layer(c,'ear',s*120,-72,s*(.09-.14*m.cool+.46*m.missing+sleep*.49+arm*.18+ear[s]*.51+.06*sin(t*3+s)*joy),-s,1);
+    const droop=m.droop*(1-sleep);
+    layer(c,'ear',s*120,-72+7*droop,s*(.09-.14*m.cool+.46*m.missing+sleep*.49+.36*droop+arm*.18+ear[s]*.51+.06*sin(t*3+s)*joy),-s,1);
   }
   spot(c,0,93,187,70,'#090813c9');
   layer(c,'head');face(c,t,m);
