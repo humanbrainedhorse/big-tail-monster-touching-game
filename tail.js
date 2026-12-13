@@ -6,7 +6,7 @@ const axis=656,tailBase=552,tailLength=548;
 const onTail=zone=>zone==='tail'||zone==='tip';
 // The root supplies the muscle stroke. The other joints retain momentum.
 const swing={recovery:1,flick:0,angle:1,velocity:0,depth:.08,lift:0,holding:false,side:1,
-  from:1,to:-.94,progress:0,stroke:0,duration:1.88,rest:.12};
+  from:1,to:-.94,progress:0,stroke:0,petSide:0,petKind:'',beat:0,duration:1.88,rest:.12};
 const joints=[swing,...Array.from({length:5},()=>({angle:1,velocity:0,depth:.08,lift:0}))];
 // Camera above the hip, looking along -Z. Positive Z points towards the player.
 const camera={distance:1250,rise:174};
@@ -22,12 +22,86 @@ function gripTail(x,y,local){
     depth:swing.depth,bend:joints.map(j=>j.angle-swing.angle),dip:joints.map(j=>j.depth-swing.depth)};
 }
 
-// Alternate broad sweeps with shorter strokes and rests. A touch can wake
-// the tail from a rest without resetting the position of the moving joints.
+// A centred stroke opens up the arc. Off-centre strokes keep it near the
+// hand. Average contacts so a two-handed rub has no arbitrary leading side.
+function tailCue(){
+  let x=0,count=0,ear=false,belly=false,moving=false;
+  if(!night&&!smallMotion&&mode==='pet'){
+    for(const p of pointers.values()){
+      if(!p.zone||onTail(p.zone))continue;
+      const head=p.zone==='head'||p.zone==='ear'||p.zone==='nose';
+      x+=p.x-(head?m.headX:hip.x);
+      count++;
+      moving||=p.speed>.085;
+      ear||=p.zone==='ear';
+      belly||=p.zone==='belly';
+    }
+  }
+  // A dead band prevents head bobbing from repeatedly changing the cue.
+  const side=abs(x)>count*(swing.petSide?34:54)?Math.sign(x):0;
+  const comb=mode==='comb'&&!night&&!smallMotion;
+  const kind=comb?'comb':!count?'':ear?'ear':belly?'belly':'head';
+  // Rest on the favoured side until the next stroke of the hand.
+  if(moving)swing.rest=min(swing.rest,.08);
+  const changed=kind&&(side!==swing.petSide||kind!==swing.petKind);
+  swing.petSide=side;
+  swing.petKind=kind;
+  return changed;
+}
+
+// Choose one destination at a time. A short inward stroke returns to the
+// same flank even if the hand has lifted before it finishes.
+function nextStroke(){
+  const n=++swing.stroke,kind=swing.petKind,side=swing.petSide;
+  const from=swing.from,flank=Math.sign(from)||swing.side;
+  const wide=.94+.096*sin(2.4*n);
+  const outer=abs(from)>.69;
+  if(kind&&outer)swing.beat++;
+  let to=-flank*wide;
+  let rest=.03+.75*max(0,sin(n*2.4))**2;
+  let duration=1.92+.36*cos(1.79*n);
+  if(kind==='comb'){
+    // Offer the near flank first, then leave time to catch it between sweeps.
+    to=-flank;
+    rest=.94;
+  }else if(side){
+    // Gather in, then flick back towards the touched cheek or ear.
+    const inward=outer&&flank===side;
+    to=side*(inward ? (kind==='ear' ? .54 : .38)+.07*sin(n*1.7) : wide);
+    duration=(kind==='ear' ? .91 : 1.05)+.54*abs(to-from);
+    rest=inward ? .26+.14*cos(n*1.8) : .02;
+    if(inward&&swing.beat>1)rest+=1.65+.68*sin(n*1.3);
+  }else if(kind==='belly'&&(!outer||swing.beat%3!==0)){
+    // Two little sweeps on one side before opening into a long one.
+    to=flank*(outer ? .39+.10*sin(n) : wide);
+    duration=1.06+.14*cos(n);
+    rest=.04;
+  }else if(!kind&&(!outer||sin(n*2.4)>.62)){
+    to=flank*(outer ? .38+.15*cos(n*1.7) : wide);
+    duration=.87+.24*abs(to-from);
+    rest=outer ? .34+.44*abs(sin(n)) : .06;
+  }
+  swing.to=to;
+  swing.duration=duration;
+  swing.rest=rest;
+}
+
 function driveTail(dt,happy,narrow){
   const settle=max(m.sleep,m.missing*.81);
-  const amplitude=1.09-.18*narrow+(.24-.073*narrow)*happy;
-  if(swing.holding){
+  const changed=tailCue();
+  const amplitude=swing.petKind==='comb' ? 1.23-.12*narrow+.06*happy :
+    1.09-.18*narrow+(.24-.073*narrow)*happy;
+  if(changed){
+    // Redirect the current sweep without resetting joint velocities.
+    swing.holding=false;
+    swing.from=swing.angle/amplitude;
+    swing.progress=swing.beat=0;
+    if(swing.petKind==='comb'){
+      swing.to=Math.sign(swing.angle)||swing.side;
+      swing.duration=.55+.36*abs(swing.to-swing.from);
+    }else nextStroke();
+    swing.rest=0;
+  }else if(swing.holding){
     swing.holding=false;
     swing.from=swing.angle/amplitude;
     // Carry a moving release through. Ease back from a stationary hold.
@@ -38,16 +112,13 @@ function driveTail(dt,happy,narrow){
     swing.rest=.12;
   }
   if(abs(swing.angle)>.24&&settle<.12)swing.side=Math.sign(swing.angle);
-  if(swing.rest>0)swing.rest-=dt*(1+5*happy);
+  if(swing.rest>0)swing.rest-=dt*(1+2*happy);
   else{
-    swing.progress+=dt*(1+2.22*happy)*(1-settle)/swing.duration;
+    swing.progress+=dt*(1+1.75*happy)*(1-settle)/swing.duration;
     if(swing.progress>=1){
-      const n=++swing.stroke;
       swing.progress=0;
       swing.from=swing.to;
-      swing.to=-Math.sign(swing.from)*(.94+.10*sin(2.4*n));
-      swing.duration=1.92+.36*cos(1.79*n);
-      swing.rest=(.03+.75*max(0,sin(n*2.4))**2)*(1-happy);
+      nextStroke();
     }
   }
   const t=swing.progress;
@@ -102,6 +173,7 @@ function moveTail(dt,excitement){
       for(const joint of joints){joint.velocity*=.2;joint.lift*=.2}
     }
     swing.holding=true;
+    swing.petKind='';swing.petSide=0;
   }else{
     goal=driveTail(dt,happy,narrow);
   }
