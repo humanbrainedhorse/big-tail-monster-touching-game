@@ -240,19 +240,19 @@ function face(c,t,m){
 function guestCoat(){
   const img=sheet(384,312),g=img.getContext('2d'),rand=random(912);
   g.scale(4,4);g.translate(48,39);
-  oval(g,0,0,40,31,glow(g,-11,-18,46,'#555669','#232335','#090a13'));
+  oval(g,0,0,40,31,glow(g,-11,-18,46,'#393b46','#15161e','#04050a'));
   for(let i=0;i<11500;i++){
     const a=rand()*tau,r=sqrt(rand()),u=r*cos(a),v=r*sin(a);
     const x=40*u,y=31*v,z=sqrt(1-r*r);
     // A cool key light high on the left and a soft bounce on the right.
     const light=max(0,-.45*u-.82*v+.33*z);
     const rim=pow(1-z,2)*(.8-.38*v+.21*u);
-    const value=8+56*light**2+49*rim+14*max(0,u)**3+14*(rand()+rand()-1);
+    const value=4+37*light**2+42*rim+10*max(0,u)**3+12*(rand()+rand()-1);
     const flow=Math.atan2(v+.3,u)+.21*sin(x*.31+y*.22)+(rand()-.5)*.84;
     const len=(1.6+3.9*r)*(.48+.65*rand());
     const dx=len*cos(flow),dy=len*sin(flow),w=.13+.53*rand();
     const nx=w*dy/len,ny=-w*dx/len;
-    g.fillStyle=`rgb(${value},${value+1},${value+10+value*.14})`;
+    g.fillStyle=`rgb(${value},${value+1},${value+4+value*.11})`;
     g.beginPath();g.moveTo(x,y);
     g.quadraticCurveTo(x+dx*.42-nx,y+dy*.42-ny,x+dx,y+dy);
     g.quadraticCurveTo(x+dx*.42+nx,y+dy*.42+ny,x,y);g.fill();
@@ -264,14 +264,14 @@ function guestEar(){
   const ear=sheet(160,184),g=ear.getContext('2d'),rand=random(321);
   g.scale(4,4);g.translate(18,31);
   const outer=new Path2D('M-16 2 Q-7 -12 13 -25 Q18 -28 17 -9 Q17 3 12 13Z');
-  line(g,outer,wash(g,-26,36,'#4b4c61','#252638','#090914'));
+  line(g,outer,wash(g,-26,36,'#323441','#151620','#05060b'));
   line(g,'M-7 -3 Q1 -10 12 -19 Q14 -7 9 3Z',glow(g,4,-5,14,'#6f5565','#3b2f43','#100f1b'));
   for(let i=0;i<1600;i++){
     const x=rand()*34-16,y=rand()*32-25;
     if(!g.isPointInPath(outer,(x+18)*4,(y+31)*4))continue;
-    const v=clamp(21-y*1.9+rand()*49-27,6,103);
+    const v=clamp(13-y*1.32+rand()*38-22,3,74);
     const dx=(12-x)*.2+rand()*2-1,dy=-1-rand()*4;
-    g.fillStyle=`rgba(${v},${v+1},${v+15},.52)`;
+    g.fillStyle=`rgba(${v},${v+1},${v+7},.52)`;
     g.beginPath();g.moveTo(x-.42,y);g.lineTo(x+dx,y+dy);g.lineTo(x+.42,y);g.fill();
   }
   return ear;
