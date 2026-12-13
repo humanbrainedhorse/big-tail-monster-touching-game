@@ -75,7 +75,7 @@ function part(x,y,local=tailLocal(x,y),rubbingCrown=false){
   if(y>339&&hypot(abs(x-363)-148,y-411)<58)return 'paw';
   if(inside('body',x-363,y-435))return 'belly';
   const {u,v}=local;
-  const zone=v<212?'tip':'tail';
+  const zone=v<tailBase-tailLength*.5?'tip':'tail';
   if(plume)return touchesPlume(x,y) ? zone : '';
   hit.lineWidth=24;
   if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return zone;
@@ -239,17 +239,18 @@ function drag(e){
   const speed=clamp(d/sec/990);
   // A sweep can carry the held section behind the head. Keep the grip on
   // that arc, but let a stroke towards the body transfer to the face or paws.
+  const hitTip=zone==='tip';
   const obscured=zone&&!onTail(zone);
   if(p.grip&&mode==='pet'&&!onTail(zone)){
     const radial=abs(radiusAt(x,y)-p.grip.radius);
     if(radial<34||(radial<100&&(!zone||abs(bearing(x,y)-p.grip.bearing)>.2)))zone=p.zone;
   }
-  // Keep a small circle anchored to the tuft the finger first touched.
-  // The moving fur can pass under the finger without cancelling the stroke.
-  if(p.tipStart&&mode==='pet'&&hypot(x-p.tipStart.x,y-p.tipStart.y)<=clamp(40/scale,48,92)){
+  // A grip may keep its old zone even outside the silhouette. Re-anchor
+  // from the actual hit, including when a circle returns to the same tuft.
+  if(mode==='pet'&&p.tipStart&&hypot(x-p.tipStart.x,y-p.tipStart.y)<=clamp(60/scale,60,130)){
     zone='tip';
   }else{
-    p.tipStart=zone==='tip'&&p.zone!=='tip'&&mode==='pet'?{x,y}:null;
+    p.tipStart=mode==='pet'&&hitTip?{x,y}:null;
   }
   if(onTail(zone)){
     if(!p.grip)p.grip=gripTail(x,y,local);
@@ -335,10 +336,16 @@ function animate(dt,elapsed=dt){
     p.force+=(strength-p.force)*(1-exp(-20*dt));
     force=max(force,p.force);speed=max(speed,p.speed);
     dx+=clamp(p.dx*.075,-1,1);dy+=clamp(p.dy*.075,-1,1);
-    if(p.reversals>=2&&p.speed>.34&&mode==='pet'&&!night)fast=max(fast,p.speed);
-    if(p.tipStart&&mode==='pet'){
-      if(p.speed>.52)rouse=true;
-      else tip=true;
+    if(!p.tipStart&&p.reversals>=2&&p.speed>.34&&mode==='pet'&&!night)fast=max(fast,p.speed);
+    if(mode==='pet'&&onTail(p.zone)){
+      // Ignore individual speed spikes and brief slips across the midpoint.
+      const rough=p.speed>.52;
+      p.rush=clamp((p.rush||0)+(rough?dt:-2*dt),0,.22);
+      p.slip=p.tipStart?0:(p.slip||0)+elapsed;
+      if(p.tipStart||(nap>0&&p.slip<.22)){
+        if(p.rush>.14)rouse=true;
+        else tip=true;
+      }
     }
     if(p.zone==='tail'||p.zone==='tip'){
       tail=p.force;
@@ -476,6 +483,19 @@ function extras(dt){
     let r=s.r*clamp(f*8);
     if(s.kind==='shine')flash(c,0,0,r,'#fff8a5');
     else{c.scale(r,r);line(c,'M0 1C-2 -.45 -.6 -1.47 0 -.53C.63 -1.47 1.9 -.45 0 1','#ff9395')}
+    c.restore();
+  }
+  // Signal a successful hold before the first slow blink.
+  if(!night&&nap>.18){
+    c.save();
+    c.font='bold 30px sans-serif';c.fillStyle='#fff6dd';
+    c.lineWidth=4;c.lineJoin='round';c.strokeStyle='#36344d';
+    for(let i=0;i<3;i++){
+      const f=clamp((nap-.18-i*.79)/1.24);
+      const x=m.headX-96-46*f,y=m.headY-46-88*f;
+      c.globalAlpha=ease(0,.15,f)*(1-ease(.68,1,f));
+      c.strokeText('z',x,y);c.fillText('z',x,y);
+    }
     c.restore();
   }
   if(night){
