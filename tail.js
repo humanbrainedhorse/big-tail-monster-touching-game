@@ -56,7 +56,6 @@ function nextStroke(){
   const from=swing.from,flank=Math.sign(from)||swing.side;
   const wide=.94+.096*sin(2.4*n);
   const outer=abs(from)>.69;
-  if(kind&&outer)swing.beat++;
   let to=-flank*wide;
   let rest=.03+.75*max(0,sin(n*2.4))**2;
   let duration=1.92+.36*cos(1.79*n);
@@ -65,18 +64,27 @@ function nextStroke(){
     to=-flank;
     rest=.94;
   }else if(side){
-    // Gather in, then flick back towards the touched cheek or ear.
+    // Respond on the touched side first. After one or two local flicks,
+    // sweep across and let the next stroke come back to the hand.
     const inward=outer&&flank===side;
-    to=side*(inward ? (kind==='ear' ? .54 : .38)+.07*sin(n*1.7) : wide);
+    if(inward)swing.beat++;
+    const sweep=swing.beat>=3||(swing.beat===2&&sin(1.7*n)>-.35);
+    const short=(kind==='ear' ? .54 : .38)+.07*sin(n*1.7);
+    to=side*(sweep ? -wide : inward ? short : wide);
     duration=(kind==='ear' ? .91 : 1.05)+.54*abs(to-from);
     rest=inward ? .26+.14*cos(n*1.8) : .02;
     if(inward&&swing.beat>1)rest+=1.65+.68*sin(n*1.3);
-  }else if(kind==='belly'&&(!outer||swing.beat%3!==0)){
-    // Two little sweeps on one side before opening into a long one.
-    to=flank*(outer ? .39+.10*sin(n) : wide);
-    duration=1.06+.14*cos(n);
-    rest=.04;
-  }else if(!kind&&(!outer||sin(n*2.4)>.62)){
+    if(sweep)swing.beat=0;
+  }else if(kind==='belly'){
+    // Keep the two small beats. Sometimes follow the long sweep with
+    // another full sweep back before gathering in again.
+    if(outer)swing.beat++;
+    if(swing.beat<3){
+      to=flank*(outer ? .39+.10*sin(n) : wide);
+      duration=1.06+.14*cos(n);
+      rest=.04;
+    }else if(swing.beat===4||cos(1.7*n)<-.25)swing.beat=0;
+  }else if(!kind&&(!outer||sin(n*2.4)>.86)){
     to=flank*(outer ? .38+.15*cos(n*1.7) : wide);
     duration=.87+.24*abs(to-from);
     rest=outer ? .34+.44*abs(sin(n)) : .06;
