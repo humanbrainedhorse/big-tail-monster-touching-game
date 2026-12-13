@@ -131,7 +131,7 @@ function poseTail(held,dt){
   const arc=.58+.49*sin(swing.angle)**2;
   const {distance,rise}=camera;
   // Widen the Canvas fallback and its inverse touch mapping together.
-  const flatWidth=plume ? 1 : 1.29-.12*narrow;
+  const flatWidth=plume ? 1 : 1.06-.04*narrow;
   let x=0,y=0,z=0;
   const last=Math.ceil((tailBase+tailMargin)/stepSize);
   const blend=1-exp(-dt*14);
