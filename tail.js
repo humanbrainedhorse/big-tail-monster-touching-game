@@ -252,7 +252,7 @@ function moveTail(dt,excitement){
   const narrow=narrowView();
   const held=[];
   for(const p of pointers.values()){
-    if(p.grip&&onTail(p.zone))held.push(p);
+    if(!night&&p.grip&&onTail(p.zone))held.push(p);
   }
   let goal;
   if(held.length){
@@ -271,6 +271,8 @@ function moveTail(dt,excitement){
     swing.holding=true;
     swing.petKind='';swing.petSide=0;swing.widePasses=0;
   }else{
+    // Let the tail settle on the side where the player lulled it to sleep.
+    if(night&&swing.holding&&abs(swing.angle)>.24)swing.side=Math.sign(swing.angle);
     goal=driveTail(dt,happy,narrow);
     const age=time-attention.first;
     const perk=mode==='pet'&&!night&&!smallMotion ?

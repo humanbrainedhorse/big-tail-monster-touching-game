@@ -172,9 +172,10 @@ function eye(c,m,side){
   const r=30+4*m.boop,open=clamp(eyes+.035*side*joy);
   c.translate(lookX*4,lookY*3-6*cool);
   if(open<=.22){
-    const curve=sleep>.48?22:-(22+9*laugh)*(1-cool);
+    const drowsy=sleep>.48||m.yawn>.15;
+    const curve=drowsy?22:-(22+9*laugh)*(1-cool);
     const d=`M-23 4Q0 ${4+curve} 23 4`;
-    line(c,d,'#12111a',10);line(c,d,sleep>.48?'#c3bcca':'#fff4dd',5);
+    line(c,d,'#12111a',10);line(c,d,drowsy?'#c3bcca':'#fff4dd',5);
     return;
   }
   // A lowered upper lid hides the pupil until the monster relaxes.
@@ -211,6 +212,14 @@ function face(c,t,m){
   }
   c.save();c.translate(lookX*4,lookY*4+37);
   let size=clamp(.3+.24*joy+.63*laugh+eat*.72-.4*sleep-.22*press);
+  const opening=ease(.01,.18,m.yawn);
+  if(opening>0){
+    c.globalAlpha=opening;
+    const open=m.yawn;
+    oval(c,0,15+3*open,8+9*open,6+17*open,'#fff1df');
+    oval(c,0,15+3*open,6+8*open,4+16*open,wash(c,0,40,'#080813','#392338'));
+  }
+  c.globalAlpha=1-opening;
   if(m.boop>.35||sleep>.64){
     oval(c,0,16,7+m.boop*3,7+m.boop*7+sin(t*2)*2,'#0e0a12');
     oval(c,0,19,4,3,'#c4787a');
@@ -253,7 +262,8 @@ function monster(c,t,m){
   }
   c.save();c.translate(headX,headY);c.rotate(tilt);c.scale(1+.028*m.squish,1-.08*m.squish);
   for(let s of [-1,1]){
-    layer(c,'ear',s*120,-72,s*(.09-.14*m.cool+.46*m.missing+sleep*.49+arm*.18+ear[s]*.51+.06*sin(t*3+s)*joy),-s,1);
+    const droop=m.droop*(1-sleep);
+    layer(c,'ear',s*120,-72+7*droop,s*(.09-.14*m.cool+.46*m.missing+sleep*.49+.36*droop+arm*.18+ear[s]*.51+.06*sin(t*3+s)*joy),-s,1);
   }
   spot(c,0,93,187,70,'#090813c9');
   layer(c,'head');face(c,t,m);

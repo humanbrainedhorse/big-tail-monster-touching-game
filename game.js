@@ -13,7 +13,7 @@ const notes=[
  ['神尾腹部琴','试着轻点肚皮的不同位置。','高音区在右边。低音区在左边。按久了，整架琴会笑成一滩。'],
  ['抗挠痒能力极差','在身上快速来回搓搓。','四条腿一起缩起来了。我数到三就停。他说，从负一百开始数吧。'],
  ['平手邸','给大尾巴多梳几下。','尾巴里住着一位远古邪神。每月房租是一颗漂亮的小石头。我交过了。'],
- ['祖传的哄睡办法','在大尾巴最上面，轻轻揉一会儿。','神尾妈妈刚示范了一遍，父子俩就都睡着了。建议谨慎使用。'],
+ ['祖传的哄睡办法','轻轻按住尾巴末端，或在那里慢慢画小圈，看看它会不会打哈欠。','神尾妈妈刚示范了一遍，父子俩就都睡着了。建议谨慎使用。'],
  ['一口的大小','请他吃布丁。','他坚持把最后一口留给我。可惜神尾怪吃布丁，只有一口。'],
  ['抱个满怀','两根手指一起贴住他，或按住肚皮不动。','被抱住时，两只耳朵都会变得特别软。这项实验，我打算每天重复。'],
  ['猛兽的眼神','顺着毛慢慢揉一会儿，再停下来看看他。','他压低脑袋，眯起眼睛，问我怕不怕。我把手拿开。他悄悄把脑袋往前送了送。']
@@ -75,9 +75,10 @@ function part(x,y,local=tailLocal(x,y),rubbingCrown=false){
   if(y>339&&hypot(abs(x-363)-148,y-411)<58)return 'paw';
   if(inside('body',x-363,y-435))return 'belly';
   const {u,v}=local;
-  if(plume)return touchesPlume(x,y) ? (v<152?'tip':'tail') : '';
+  const zone=v<212?'tip':'tail';
+  if(plume)return touchesPlume(x,y) ? zone : '';
   hit.lineWidth=24;
-  if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return v<152?'tip':'tail';
+  if(inside('tail',u,v)||hit.isPointInStroke(pelt.tail.path,u,v))return zone;
   return '';
 }
 let sound=recall('sound',true),audio,master,hum,air;
@@ -119,6 +120,10 @@ function toggleSleep(value,secret=false){
   tone(night?329:392,night?262:523,.12,.8);tone(night?220:659,night?196:659,.09,.9,.35);
 }
 function choose(tool){
+  if(mode!==tool){
+    nap=0;
+    for(const p of pointers.values())p.tipStart=null;
+  }
   mode=tool;
   for(let k of ['pet','comb'])$(k).setAttribute('aria-pressed',k===mode);
   say(mode==='comb'?'先梳大尾巴！':m.soft<.5?'……就一下。':'再摸五分钟嘛');
@@ -199,6 +204,7 @@ function begin(e){
   const p={x,y,zone,age:0,dx:0,dy:0,dist:0,speed:0,force:.2,last:e.timeStamp,pressure:pressure(e),
     size:clamp((max(e.width,e.height)-4)/32),reversals:0};
   if(onTail(zone))p.grip=gripTail(x,y,local);
+  if(zone==='tip'&&mode==='pet')p.tipStart={x,y};
   trackRub(p,x,y,zone,e.timeStamp);
   pointers.set(e.pointerId,p);
   if(night&&zone==='nose'){toggleSleep(false);return}
@@ -238,6 +244,13 @@ function drag(e){
     const radial=abs(radiusAt(x,y)-p.grip.radius);
     if(radial<34||(radial<100&&(!zone||abs(bearing(x,y)-p.grip.bearing)>.2)))zone=p.zone;
   }
+  // Keep a small circle anchored to the tuft the finger first touched.
+  // The moving fur can pass under the finger without cancelling the stroke.
+  if(p.tipStart&&mode==='pet'&&hypot(x-p.tipStart.x,y-p.tipStart.y)<=clamp(40/scale,48,92)){
+    zone='tip';
+  }else{
+    p.tipStart=zone==='tip'&&p.zone!=='tip'&&mode==='pet'?{x,y}:null;
+  }
   if(onTail(zone)){
     if(!p.grip)p.grip=gripTail(x,y,local);
     p.grip.row=local.v-clamp(local.v-p.grip.row,-64,64);
@@ -257,6 +270,7 @@ function drag(e){
 }
 function release(e){
   let p=pointers.get(e.pointerId);if(!p)return;
+  if(p.tipStart)nap=0;
   p.released=true;pointers.delete(e.pointerId);
   if(p.zone){tapSpring('bump',-p.force*6);if(p.age>.6&&!night)tone(245,184,.09,.43)}
   screenCanvas.style.cursor='grab';
@@ -311,8 +325,8 @@ function mood(dt,n,speed,ear){
   m.missing=clamp(spring('missing',longing,dt,30,11));
   m.cool=(1-m.soft)*(1-.62*m.missing)*(1-m.sleep);
 }
-function animate(dt){
-  let n=0,press=0,force=0,fast=0,ear=0,head=0,tail=0,dx=0,dy=0,tip=false,speed=0;
+function animate(dt,elapsed=dt){
+  let n=0,press=0,force=0,fast=0,ear=0,head=0,tail=0,dx=0,dy=0,tip=false,rouse=false,speed=0;
   for(const p of pointers.values()){
     if(!p.zone)continue;
     p.age+=dt;n++;
@@ -322,7 +336,10 @@ function animate(dt){
     force=max(force,p.force);speed=max(speed,p.speed);
     dx+=clamp(p.dx*.075,-1,1);dy+=clamp(p.dy*.075,-1,1);
     if(p.reversals>=2&&p.speed>.34&&mode==='pet'&&!night)fast=max(fast,p.speed);
-    if(p.zone==='tip'&&p.speed<.42&&mode==='pet'&&part(p.x,p.y)==='tip')tip=true;
+    if(p.tipStart&&mode==='pet'){
+      if(p.speed>.52)rouse=true;
+      else tip=true;
+    }
     if(p.zone==='tail'||p.zone==='tip'){
       tail=p.force;
       if(mode==='comb'&&p.dist>18)cuddle+=dt*p.speed*2.4;
@@ -342,9 +359,12 @@ function animate(dt){
   if(n>1){discover(7);press=max(.6,press)}
   if(night)fast=0;
   if(fast&&m.laugh<.18){tone(320,520);tone(430,630,.12,.19,.16);say('嘿嘿，好痒！',2);discover(3)}
-  if(tip&&!night){
-    nap+=dt;if(nap>1.65){discover(5);toggleSleep(true,true)}
-  }else nap=max(0,nap-dt*.88);
+  if(rouse&&night)toggleSleep(false);
+  if(tip&&!rouse&&!night&&n===1){
+    // Keep the hold close to three real seconds even on slower displays.
+    nap+=elapsed;
+    if(nap>=3-1e-6){discover(5);toggleSleep(true,true)}
+  }else nap=0;
   if(meals.length){
     const food=meals[0];food.age+=dt;
     if(food.age>.73&&!food.gone){
@@ -355,7 +375,11 @@ function animate(dt){
   }
   guest=max(0,guest-dt);wiggle=max(0,wiggle-dt);
   m.guest=clamp(spring('guest',guest>0?1:0,dt));
-  m.sleep=clamp(spring('sleep',night?1:nap*.38,dt,24,9));
+  // Give each cue time to read before the next one starts.
+  m.droop=clamp(spring('droop',night?1:ease(.26,.7,nap),dt,175,21));
+  const yawn=ease(1.67,2.15,nap)*(1-ease(2.32,2.82,nap));
+  m.yawn=clamp(spring('yawn',yawn,dt,215,24));
+  m.sleep=clamp(spring('sleep',night?1:.86*ease(.6,2.9,nap),dt,42,12));
   mood(dt,n,speed,ear);
   m.laugh=clamp(spring('laugh',fast?1:0,dt,87,12));
   m.press=clamp(spring('press',press*1.45,dt,168,14),0,1.3);
@@ -372,14 +396,16 @@ function animate(dt){
   m.tilt=spring('tilt',ear*.145+dx*.065+.088*m.sleep-.095*m.missing,dt)+.027*sin(time*1.55)+.04*m.laugh*sin(time*17);
   m.headX=350+m.lean*1.4+m.sleep*9+spring('nuzzleX',0,dt,54,12);
   m.headY=262-202*m.breath+12*m.squish+dy*4+23*m.sleep+6*m.press+5*m.laugh*sin(time*19)
-    +8*m.cool+12*m.missing+spring('nuzzleY',0,dt,54,12);
+    +8*m.cool+12*m.missing-(smallMotion?0:9*m.yawn)+spring('nuzzleY',0,dt,54,12);
   m.fluff=spring('fluff',tail*.043+min(.04,cuddle*.06)+.03*m.guest,dt,64,10);
   const excite=clamp(wiggle+.5*m.joy+.52*m.laugh+abs(ear));
   moveTail(dt,excite);
   if(time>blink+.24)blink=time+2.3+Math.random()*4;
   const shut=clamp(1-abs(time-blink-.12)/.115);
   const bliss=m.joy*(.12+m.soft*.95*ease(.15,.91,sin(time*2.65)));
-  m.eyes=clamp(1-max(shut,m.sleep*1.68,bliss,m.laugh,m.eat*1.5)+m.boop);
+  const slowBlink=.73*ease(.73,1.06,nap)*(1-ease(1.09,1.46,nap));
+  const squeeze=ease(.04,.42,m.yawn);
+  m.eyes=clamp(1-max(shut,slowBlink,m.sleep*1.52,squeeze,bliss,m.laugh,m.eat*1.5)+m.boop);
   const looking=time-lookTime<3;
   m.lookX=spring('eyeX',looking?clamp((handX-350)/190,-1,1):.23*sin(time),dt);
   m.lookY=spring('eyeY',looking?clamp((handY-262)/130,-1,1):-m.missing,dt);
@@ -469,9 +495,9 @@ function extras(dt){
   }
 }
 function frame(now){
-  const dt=min(.045,(now-previous)*.001);previous=now;
+  const elapsed=min(.15,(now-previous)*.001),dt=min(.045,elapsed);previous=now;
   if(!document.querySelector('dialog[open]')){
-    time+=dt;animate(dt);
+    time+=dt;animate(dt,elapsed);
     c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,W,H);
     c.save();c.translate(ox,oy);c.scale(scale,scale);
     monster(c,time,m);touchFX(dt);extras(dt);c.restore();
