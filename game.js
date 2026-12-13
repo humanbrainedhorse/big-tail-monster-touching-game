@@ -167,6 +167,30 @@ function pressure(e){
   if(e.pointerType!=='mouse'&&e.pressure>0&&e.pressure!==.5)return clamp(e.pressure,.05,1);
   return null;
 }
+// Track deliberate travel in game coordinates, independent of event rate.
+// Keep the direction until it turns back, so circles count as well as strokes.
+function trackRub(p,x,y,zone,now){
+  if(!zone||onTail(zone)||mode!=='pet'||night||smallMotion){
+    p.rub=null;
+    return;
+  }
+  const r=p.rub;
+  if(!r||now-r.last>480){
+    p.rub={x,y,start:now,last:now,dx:0,dy:0,turns:0,ready:false};
+    return;
+  }
+  const dx=x-r.x,dy=y-r.y;
+  if(hypot(dx,dy)<6)return;
+  if(dx*r.dx+dy*r.dy<=0){
+    if(r.dx||r.dy)r.turns++;
+    r.dx=dx;r.dy=dy;
+  }
+  r.x=x;r.y=y;r.last=now;
+  if(r.turns>=2&&now-r.start>=3000){
+    r.ready=true;
+    swing.widePasses=2;
+  }
+}
 function begin(e){
   if(e.button!==0)return;
   enableSound();let {x,y,zone,local}=locate(e);
@@ -175,6 +199,7 @@ function begin(e){
   const p={x,y,zone,age:0,dx:0,dy:0,dist:0,speed:0,force:.2,last:e.timeStamp,pressure:pressure(e),
     size:clamp((max(e.width,e.height)-4)/32),reversals:0};
   if(onTail(zone))p.grip=gripTail(x,y,local);
+  trackRub(p,x,y,zone,e.timeStamp);
   pointers.set(e.pointerId,p);
   if(night&&zone==='nose'){toggleSleep(false);return}
   if(night)return;
@@ -192,7 +217,7 @@ function begin(e){
   }else{
     tone(230,315,.1);tapSpring('squish',6);
     // A quick tap can start and end between two animation frames.
-    if(zone==='crown'&&!smallMotion)swing.crownPasses=2;
+    if(zone==='crown'&&!smallMotion)swing.widePasses=2;
     if((zone==='head'||zone==='crown')&&++pat%3===0)say(m.soft<.5?'……没躲。':'再五分钟……');
     if(onTail(zone))wiggle=.74;
   }
@@ -216,6 +241,7 @@ function drag(e){
     if(!p.grip)p.grip=gripTail(x,y,local);
     p.grip.row=local.v-clamp(local.v-p.grip.row,-64,64);
   }else p.grip=null;
+  trackRub(p,x,y,zone,e.timeStamp);
   if(zone&&d>0){
     p.dist+=d;
     if(!(p.grip&&obscured)&&p.dist>(p.trail||0)+5){
