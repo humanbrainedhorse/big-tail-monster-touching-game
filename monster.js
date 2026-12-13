@@ -339,7 +339,7 @@ function tenant(ctx,t,m){
   // The far eye narrows and the ears behind the face drift the other way.
   for(const side of [-1,1]){
     const a=turn+side*.455,x=40*sin(a),z=cos(a);
-    c.save();c.translate(x,-7+3*(1-z));c.scale(z,1);
+    c.save();c.translate(x,-7+3*(1-z));c.scale(.83*z,.83);
     spot(c,0,0,16,16,'#050410e6');
     spot(c,0,0,13,14,'#ffeaa339');
     oval(c,0,0,7.2,8.1,glow(c,-2,-3,11,'#ffffff','#fffbd2','#ffc970'));
